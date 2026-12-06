@@ -323,6 +323,11 @@ static void test_lists(TCL* tcl) {
     EVAL("lrange {a b c d} 1 end", "b c d");
     EVAL("lrange {a b c d} 2 1", "");
     EVAL("set l {}; lappend l a {b c}; lappend l d", "a {b c} d");
+    EVAL("lassign {10 20 30} x y; list $x $y", "10 20");
+    EVAL("lassign {a b c d} x y", "c d");
+    EVAL("lassign {a} x y z; list $x $y $z", "a {} {}");
+    EVAL("lassign {a {b c}}", "a {b c}");
+    EVAL_ERROR("lassign", "wrong # args: should be \"lassign list ?varName ...?\"");
     EVAL("concat {a b} { c } {} d", "a b c d");
     EVAL("join {a b c} ,", "a,b,c");
     EVAL("split a,b,,c ,", "a b {} c");
@@ -370,6 +375,36 @@ static void test_strings(TCL* tcl) {
     EVAL("string match {*z*} hello", "0");
     EVAL("string repeat ab 3", "ababab");
     EVAL_ERROR("string bogus x", "unknown or ambiguous subcommand \"bogus\": must be compare, equal, first, index, last, length, match, range, repeat, tolower, toupper, trim, trimleft, or trimright, with its arguments");
+}
+
+static void test_format(TCL* tcl) {
+    EVAL("format {%s is %d} x 5", "x is 5");
+    EVAL("format frame_%03d.png 7", "frame_007.png");
+    EVAL("format #%02x%02X%02x 255 128 0", "#ff8000");
+    EVAL("format {%5s|%-5s|%05s} ab ab ab", "   ab|ab   |000ab");
+    EVAL("format %5s \u00e9", "    \u00e9");
+    EVAL("format %.2s \u00e9\u00e9\u00e9", "\u00e9\u00e9");
+    EVAL("format {%+d % d %05d %.3d %-4d|} 5 5 -42 -5 3", "+5  5 -0042 -005 3   |");
+    EVAL("format {%x %o %b %#x %#o %#b %#x %p} 255 8 5 255 8 5 0 1", "ff 10 101 0xff 0o10 0b101 0 0x1");
+    EVAL("format {%d %u %x %hd %hx} 4294967297 -1 -1 70000 -1", "1 4294967295 ffffffff 4464 ffff");
+    EVAL("format {%ld %lu %llx} -9223372036854775808 -5 -1", "-9223372036854775808 18446744073709551611 ffffffffffffffff");
+    EVAL("format {%*d|%*d|%.*s} 4 3 -4 3 2 abcdef", "   3|3   |ab");
+    EVAL("format {%c%c%c} 65 233 128512", "A\u00e9\xf0\x9f\x98\x80");
+    EVAL("format {%c} -1", "\xef\xbf\xbd");
+    EVAL("format {%2$s-%1$s %1$s} a b", "b-a a");
+    EVAL("format 100%%", "100%");
+    EVAL("format {%.2f %5.1f %06.2f %e %g %G} 3.14159 2 -1.5 12345.678 0.0001 1e-10", "3.14   2.0 -01.50 1.234568e+04 0.0001 1E-10");
+    EVAL("format %s {a b} extra", "a b");
+    EVAL_ERROR("format", "wrong # args: should be \"format formatString ?arg ...?\"");
+    EVAL_ERROR("format %d", "not enough arguments for all format specifiers");
+    EVAL_ERROR("format %5 1", "format string ended in middle of field specifier");
+    EVAL_ERROR("format %y 1", "bad field specifier \"y\"");
+    EVAL_ERROR("format %d abc", "expected integer but got \"abc\"");
+    EVAL_ERROR("format %d 1.5", "expected integer but got \"1.5\"");
+    EVAL_ERROR("format %f abc", "expected floating-point number but got \"abc\"");
+    EVAL_ERROR("format {%1$s %s} a b", "cannot mix \"%\" and \"%n$\" conversion specifiers");
+    EVAL_ERROR("format {%3$s} a b", "\"%n$\" argument index out of range");
+    EVAL_ERROR("format %99999999999d 1", "field width or precision too large");
 }
 
 static void test_variables(TCL* tcl) {
@@ -468,6 +503,7 @@ static void test_all(TCL* tcl) {
     test_procs(tcl);
     test_lists(tcl);
     test_strings(tcl);
+    test_format(tcl);
     test_variables(tcl);
     test_commands(tcl);
 }
