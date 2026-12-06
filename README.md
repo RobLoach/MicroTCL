@@ -113,8 +113,6 @@ To make it smaller, leave parts out:
 #include "MicroTCL.h"
 ```
 
-Floats are written with `MICROTCL_VSNPRINTF`'s `%e` by default, which some small C libraries leave out, like newlib-nano without `-u _printf_float`. Define `MICROTCL_FTOA` to write them yourself, as text that `MICROTCL_STRTOF` reads back the same. MicroTCL adds `.0` to whole numbers, like Tcl. The `format` command's `%f`, `%e` and `%g` still use `MICROTCL_VSNPRINTF`.
-
 `MICROTCL_MAX_STRING` stops a script from using up the memory, like with `string repeat` or an `append` in a loop. A string that would grow past it fails as out of memory.
 
 A standard header is only included when something from it is still needed. `stdio.h` is left out when nothing needs it, which takes defining `MICROTCL_VSNPRINTF`, along with either `MICROTCL_NO_STDIO`, or both `MICROTCL_OUTPUT` and `MICROTCL_INPUT`. Defining `MICROTCL_NO_STDIO` without `MICROTCL_VSNPRINTF` is an error, as `vsnprintf()` is from `stdio.h`. With `MICROTCL_NO_STDIO`, `puts` is discarded and `gets` has no input, unless `MICROTCL_OUTPUT`, `MICROTCL_INPUT`, `TCL_SetOutput()` or `TCL_SetInput()` say otherwise.
