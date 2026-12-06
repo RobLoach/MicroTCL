@@ -64,10 +64,10 @@ static int custom_memcmp(const void* a, const void* b, size_t size) {
 }
 
 /* Whole numbers only, which is all this test needs. */
-static double custom_strtod(const char* text, char** end) {
-    double value = 0;
+static float custom_strtof(const char* text, char** end) {
+    float value = 0;
     while (*text >= '0' && *text <= '9') {
-        value = value * 10 + (*text++ - '0');
+        value = value * 10 + (float)(*text++ - '0');
     }
     if (end != 0) {
         *end = (char*)(size_t)text;
@@ -122,7 +122,7 @@ static int custom_vsnprintf(char* buffer, size_t size, const char* format, va_li
 #define MICROTCL_STRLEN(text) custom_strlen(text)
 #define MICROTCL_MEMCPY(destination, source, size) custom_memcpy((destination), (source), (size))
 #define MICROTCL_MEMCMP(a, b, size) custom_memcmp((a), (b), (size))
-#define MICROTCL_STRTOD(text, end) custom_strtod((text), (end))
+#define MICROTCL_STRTOF(text, end) custom_strtof((text), (end))
 #define MICROTCL_VSNPRINTF(buffer, size, format, args) custom_vsnprintf((buffer), (size), (format), (args))
 #define MICROTCL_IMPLEMENTATION
 #include "../MicroTCL.h"
