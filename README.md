@@ -7,7 +7,7 @@ A single-header C99 library for a subset of the [Tcl](https://www.tcl-lang.org/)
 - **Single-header**: Drop `MicroTCL.h` into your project
 - **C99**: No dependencies beyond the C standard library, and each part of it can be replaced
 - **Tcl syntax**: Braces, quotes, `$variables`, `[command substitution]`, backslashes and comments, following [Tcl's rules](https://www.tcl-lang.org/man/tcl8.6/TclCmd/Tcl.htm)
-- **Commands**: Variables, `if`, `while`, `for`, `foreach`, `proc`, `expr`, `catch`, lists and strings
+- **Commands**: Variables, `if`, `while`, `for`, `foreach`, `proc`, `expr`, `catch`, `format`, lists and strings
 - **Strings only**: Scripts are evaluated from strings, with no file access
 - **Errors**: Messages match Tcl's, and report the line that failed
 - **Robust**: Tested under sanitizers, including running out of memory at every allocation
@@ -104,6 +104,7 @@ To make it smaller, leave parts out:
 #define MICROTCL_NO_FLOAT  // Whole numbers only, without needing strtod()
 #define MICROTCL_NO_STRING // No string command
 #define MICROTCL_NO_LISTS  // No list commands, like lindex and split
+#define MICROTCL_NO_FORMAT // No format command
 #define MICROTCL_IMPLEMENTATION
 #include "MicroTCL.h"
 ```
@@ -119,8 +120,9 @@ A standard header is only included when something from it is still needed. Defin
 | `proc`, `return` | Procedures, with default arguments and `args` |
 | `expr` | Arithmetic, comparisons, bitwise, logical, `?:`, `eq`, `ne`, `in`, `ni`, and `abs`, `bool`, `double`, `int`, `max`, `min`, `round` |
 | `eval`, `catch`, `error` | Evaluation and errors |
-| `list`, `llength`, `lindex`, `lrange`, `lappend`, `concat`, `join`, `split` | Lists |
+| `list`, `llength`, `lindex`, `lrange`, `lappend`, `lassign`, `concat`, `join`, `split` | Lists |
 | `string` | `compare`, `equal`, `first`, `index`, `last`, `length`, `match`, `range`, `repeat`, `tolower`, `toupper`, `trim`, `trimleft`, `trimright` |
+| `format` | Formatting like `sprintf()`, with `%d %i %u %o %x %X %b %c %s %f %e %E %g %G %a %A %p`, flags, widths, precisions and `%n$` positions |
 | `puts` | Output, through `TCL_SetOutput()` |
 
 ## Differences from Tcl

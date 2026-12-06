@@ -1,5 +1,6 @@
 /*
- * MicroTCL_test_minimal.c - MicroTCL with MICROTCL_NO_FLOAT, MICROTCL_NO_STRING and MICROTCL_NO_LISTS.
+ * MicroTCL_test_minimal.c - MicroTCL with MICROTCL_NO_FLOAT, MICROTCL_NO_STRING, MICROTCL_NO_LISTS
+ * and MICROTCL_NO_FORMAT.
  *
  * Checks that the core still works, and that what's left out is gone. Without floats, strtod()
  * isn't needed, so MICROTCL_STRTOD isn't defined, and stdlib.h comes only from malloc() and free().
@@ -10,6 +11,7 @@
 #define MICROTCL_NO_FLOAT
 #define MICROTCL_NO_STRING
 #define MICROTCL_NO_LISTS
+#define MICROTCL_NO_FORMAT
 #define MICROTCL_IMPLEMENTATION
 #include "../MicroTCL.h"
 
@@ -57,10 +59,12 @@ int main(void) {
     tests++;
     failures += (TCL_GetBoolean(tcl, "0.5", &truth) == TCL_ERROR) ? 0 : 1;
 
-    // No string or list commands.
+    // No string, list or format commands.
     EVAL_ERROR("string length abc", "invalid command name \"string\"");
     EVAL_ERROR("llength {a b}", "invalid command name \"llength\"");
     EVAL_ERROR("list a b", "invalid command name \"list\"");
+    EVAL_ERROR("lassign {a b} x", "invalid command name \"lassign\"");
+    EVAL_ERROR("format %d 1", "invalid command name \"format\"");
 
     // The list functions in the API stay.
     const char* items[] = {"a", "b c"};
