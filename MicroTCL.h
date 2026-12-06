@@ -498,7 +498,7 @@ MICROTCL_API void* TCL_GetUserData(TCL* tcl);
  * #include "MicroTCL.h"
  * \endcode
  *
- * - MICROTCL_MALLOC, MICROTCL_FREE: Memory, from stdlib.h. realloc() isn't needed.
+ * - MICROTCL_MALLOC, MICROTCL_FREE: Memory, from stdlib.h.
  * - MICROTCL_MEMCPY, MICROTCL_MEMCMP, MICROTCL_STRLEN: From string.h.
  * - MICROTCL_VSNPRINTF: Formatting, from stdio.h.
  * - MICROTCL_STRTOF: Parsing floating-point numbers, from stdlib.h.
@@ -726,10 +726,10 @@ static char* MicroTCL_StrDup(const char* text, size_t length) {
 /* Memory */
 
 /*
- * Moves memory to a new, larger block, copying the bytes in use, without needing realloc(), which
- * some allocators don't have. A new string block starts as "" for an empty string.
+ * Moves memory to a new, larger block, copying the bytes in use. A new string block starts as ""
+ * for an empty string.
  */
-static void* MicroTCL_Grow(void* memory, size_t used, size_t size) {
+static void* MicroTCL_Realloc(void* memory, size_t used, size_t size) {
     char* grown = (char*)MICROTCL_MALLOC(size);
     if (grown == NULL) {
         return NULL;
@@ -757,7 +757,7 @@ static int MicroTCL_StringReserve(MicroTCL_String* string, size_t extra) {
     while (capacity < needed) {
         capacity = (capacity > (size_t)-1 / 2) ? needed : capacity * 2;
     }
-    char* data = (char*)MicroTCL_Grow(string->data, (string->data != NULL) ? string->length + 1 : 0, capacity);
+    char* data = (char*)MicroTCL_Realloc(string->data, (string->data != NULL) ? string->length + 1 : 0, capacity);
     if (data == NULL) {
         return 0;
     }
@@ -1470,7 +1470,7 @@ static TCL_Result MicroTCL_EvalScript(TCL* tcl, const char* script, int nested, 
             result = MicroTCL_ParseWord(tcl, &p, nested, &word);
             if (result == TCL_OK && count >= capacity) {
                 capacity = (capacity > 0) ? capacity * 2 : 8;
-                char** grown = (char**)MicroTCL_Grow(words, sizeof(char*) * (size_t)count, sizeof(char*) * (size_t)capacity);
+                char** grown = (char**)MicroTCL_Realloc(words, sizeof(char*) * (size_t)count, sizeof(char*) * (size_t)capacity);
                 if (grown == NULL) {
                     result = MicroTCL_OutOfMemory(tcl);
                 }

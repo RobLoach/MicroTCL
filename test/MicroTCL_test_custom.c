@@ -10,7 +10,7 @@
 static char pool[1 << 16];
 static size_t used = 0;
 
-/* A bump allocator, which can't grow a block in place, as MicroTCL doesn't need realloc(). */
+/* A bump allocator, which can't grow a block in place. */
 static void* custom_malloc(size_t size) {
     size = (size + 15) & ~(size_t)15;
     if (used + size > sizeof(pool)) {
