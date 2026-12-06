@@ -183,7 +183,7 @@ int main(void) {
     passed = passed && expect(tcl, "string length [string repeat ab 3]", "6");
     passed = passed && expect(tcl, "expr {1.5 * 2}", "3.0");
     passed = passed && expect(tcl, "expr {-1.25 / 2}", "-0.625");
-    passed = passed && TCL_SetFloat(tcl, 0.5f) == TCL_OK && custom_memcmp(TCL_GetResult(tcl), "0.5", 4) == 0;
+    passed = passed && TCL_SetResultFloat(tcl, 0.5f) == TCL_OK && custom_memcmp(TCL_GetResult(tcl), "0.5", 4) == 0;
     passed = passed && TCL_Eval(tcl, "nope") == TCL_ERROR && custom_memcmp(TCL_GetResult(tcl), "invalid command name \"nope\"", 28) == 0;
     TCL_Quit(tcl);
     return passed ? 0 : 1;

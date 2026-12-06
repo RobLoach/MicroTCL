@@ -1,13 +1,15 @@
 # MicroTCL
 
-A single-header C99 library for a subset of the [Tcl](https://www.tcl-lang.org/) language, to script applications and extend with your own commands.
+[![Tests](https://github.com/RobLoach/MicroTCL/actions/workflows/tests.yml/badge.svg)](https://github.com/RobLoach/MicroTCL/actions/workflows/tests.yml)
+
+A single-header C99 library for a subset of the [Tcl programming language](https://en.wikipedia.org/wiki/Tcl_(programming_language)), to script applications and extend with your own commands with a focus on ease-of-use.
 
 ## Features
 
 - **Single-header**: Drop `MicroTCL.h` into your project
-- **C99**: No dependencies beyond the C standard library, and each part of it can be replaced
-- **Tcl syntax**: Braces, quotes, `$variables`, `[command substitution]`, backslashes and comments, following [Tcl's rules](https://www.tcl-lang.org/man/tcl8.6/TclCmd/Tcl.htm)
-- **Commands**: Variables, `if`, `while`, `for`, `foreach`, `proc`, `expr`, `catch`, `format`, lists and strings
+- **C99**: No dependencies beyond the C standard library, and each part of it can be replaced. Works from C++ too
+- **Tcl syntax**: Braces, quotes, $variables, [command substitution], etc
+- **Commands**: The [core of Tcl](#commands), plus your own
 - **Strings only**: Scripts are evaluated from strings, with no file access
 - **Errors**: Messages match Tcl's, and report the line that failed
 - **Robust**: Tested under sanitizers, including running out of memory at every allocation
@@ -21,12 +23,6 @@ In **exactly one** C source file, define the implementation before including the
 #include "MicroTCL.h"
 ```
 
-In all other files, include the header normally:
-
-```c
-#include "MicroTCL.h"
-```
-
 ## Example
 
 ```c
@@ -35,12 +31,12 @@ In all other files, include the header normally:
 #define MICROTCL_IMPLEMENTATION
 #include "MicroTCL.h"
 
-// A command that scripts can call, like: hello World
+// Custom command to build a string "Hello %s!"
 static TCL_Result Hello(TCL* tcl, int argc, const char* argv[], void* userdata) {
-    (void)userdata;
     if (argc != 2) {
-        return TCL_Error(tcl, "wrong # args: should be \"hello name\"");
+        return TCL_WrongArgs(tcl, "hello name");
     }
+    const char* name = argv[1];
     return TCL_SetResultf(tcl, "Hello, %s!", argv[1]);
 }
 
@@ -48,18 +44,8 @@ int main(void) {
     TCL* tcl = TCL_Init();
     TCL_CreateCommand(tcl, "hello", Hello, NULL, NULL);
 
-    const char* script =
-        "proc square {n} {\n"
-        "    expr {$n * $n}\n"
-        "}\n"
-        "set total 0\n"
-        "foreach n {1 2 3} {\n"
-        "    incr total [square $n]\n"
-        "}\n"
-        "puts [hello \"total $total\"]\n";
-
-    if (TCL_Eval(tcl, script) != TCL_OK) {
-        printf("Error on line %d: %s\n", TCL_GetErrorLine(tcl), TCL_GetResult(tcl));
+    if (TCL_Eval(tcl, "puts [hello World]") != TCL_OK) {
+        printf("Error: %s\n", TCL_GetResult(tcl));
     }
 
     TCL_Quit(tcl);
@@ -68,19 +54,60 @@ int main(void) {
 ```
 
 ```
-Hello, total 14!
+Hello, World!
 ```
 
-## tclsh
+## Commands
 
-[bin/tclsh.c](bin/tclsh.c) is a shell for MicroTCL, like Tcl's. Run it alone for an interactive shell, which reads each line with `gets`, or give it a script, which gets `argv0`, `argv` and `argc` like Tcl's, and an `exit` command. Scripts can read stdin with `gets stdin`.
+| Group | Commands |
+| --- | --- |
+| Variables | `set`, `unset`, `incr`, `append`, `global`, `info exists` |
+| Control Flow | `if`, `while`, `for`, `foreach`, `break`, `continue` |
+| Procedures | `proc`, `return` |
+| Evaluation | `eval`, `catch`, `error` |
+| Math | `expr`, with Tcl's operators, including `?:`, `eq`, `ne`, `in` and `ni`, and the functions `abs`, `bool`, `double`, `int`, `max`, `min` and `round` |
+| Lists | `list`, `llength`, `lindex`, `lrange`, `lappend`, `lassign`, `concat`, `join`, `split` |
+| Strings | `string`, with `compare`, `equal`, `first`, `index`, `last`, `length`, `match`, `range`, `repeat`, `tolower`, `toupper`, `trim`, `trimleft` and `trimright` |
+| Formatting | `format`, like `sprintf()`, with flags, widths, precisions and `%n$` positions |
+| Input and Output | `puts`, `gets stdin` |
 
-```bash
-./build/tclsh
-./build/tclsh hello.tcl first second
+## API
+
+See [MicroTCL.h](MicroTCL.h) for a list of all available functions. These are the most common:
+
+```c
+// Environment
+TCL* TCL_Init(void);
+void TCL_Quit(TCL* tcl);
+TCL_Result TCL_Eval(TCL* tcl, const char* script);
+const char* TCL_GetResult(TCL* tcl);
+int TCL_GetErrorLine(TCL* tcl);
+TCL_Result TCL_GetResultInt(TCL* tcl, int* value);
+void TCL_SetCommandLimit(TCL* tcl, int limit);
+void TCL_SetDepthLimit(TCL* tcl, int limit);
+void TCL_SetStringLimit(TCL* tcl, int limit);
+void TCL_SetOutput(TCL* tcl, TCL_OutputFunc func, void* userdata);
+
+// Variables
+const char* TCL_GetVar(TCL* tcl, const char* name);
+TCL_Result TCL_SetVar(TCL* tcl, const char* name, const char* value);
+TCL_Result TCL_SetVarInt(TCL* tcl, const char* name, int value);
+TCL_Result TCL_GetVarInt(TCL* tcl, const char* name, int* value);
+TCL_Result TCL_SetVarFloat(TCL* tcl, const char* name, float value);
+TCL_Result TCL_GetVarFloat(TCL* tcl, const char* name, float* value);
+
+// Custom Commands
+TCL_Result TCL_CreateCommand(TCL* tcl, const char* name, TCL_CommandFunc func, void* userdata, TCL_DeleteFunc deleteFunc);
+TCL_Result TCL_ParseInt(TCL* tcl, const char* text, int* value);
+TCL_Result TCL_SetResult(TCL* tcl, const char* text);
+TCL_Result TCL_SetResultf(TCL* tcl, const char* format, ...);
+TCL_Result TCL_SetResultInt(TCL* tcl, int value);
+TCL_Result TCL_SetResultFloat(TCL* tcl, float value);
+TCL_Result TCL_Error(TCL* tcl, const char* format, ...);
+TCL_Result TCL_WrongArgs(TCL* tcl, const char* usage);
 ```
 
-## Replacing the C standard library
+## C standard library
 
 Define any of these before the implementation to use your own:
 
@@ -92,15 +119,16 @@ Define any of these before the implementation to use your own:
 #define MICROTCL_STRLEN(text) my_strlen(text)
 #define MICROTCL_VSNPRINTF(buffer, size, format, args) my_vsnprintf(buffer, size, format, args)
 #define MICROTCL_STRTOF(text, end) my_strtof(text, end)
-#define MICROTCL_FTOA(value, buffer, size) my_ftoa(value, buffer, size) // Writes a float, rather than vsnprintf's %e
+#define MICROTCL_FTOA(value, buffer, size) my_ftoa(value, buffer, size) // Writes a float, for C libraries without vsnprintf's %e
 #define MICROTCL_OUTPUT(text, length) my_write(text, length) // Where puts writes
 #define MICROTCL_INPUT(buffer, size) my_read_line(buffer, size) // Where gets reads, returning the length
-#define MICROTCL_MAX_STRING 4096 // The most bytes a string can grow to, which defaults to INT_MAX
+#define MICROTCL_MAX_STRING 4096 // Stops a script using up the memory. Defaults to INT_MAX
+#define MICROTCL_API static // How the functions are declared
 #define MICROTCL_IMPLEMENTATION
 #include "MicroTCL.h"
 ```
 
-To make it smaller, leave parts out:
+To have a smaller compilation, it's possible to use the following:
 
 ```c
 #define MICROTCL_NO_FLOAT          // Whole numbers only, without needing strtof()
@@ -112,66 +140,29 @@ To make it smaller, leave parts out:
 #include "MicroTCL.h"
 ```
 
-`MICROTCL_MAX_STRING` stops a script from using up the memory, like with `string repeat` or an `append` in a loop. A string that would grow past it fails as out of memory.
+To leave out `stdio.h`, define either:
 
-A standard header is only included when something from it is still needed. `stdio.h` is left out when nothing needs it, which takes defining `MICROTCL_VSNPRINTF`, along with either `MICROTCL_NO_STDIO`, or both `MICROTCL_OUTPUT` and `MICROTCL_INPUT`. Defining `MICROTCL_NO_STDIO` without `MICROTCL_VSNPRINTF` is an error, as `vsnprintf()` is from `stdio.h`. With `MICROTCL_NO_STDIO`, `puts` is discarded and `gets` has no input, unless `MICROTCL_OUTPUT`, `MICROTCL_INPUT`, `TCL_SetOutput()` or `TCL_SetInput()` say otherwise.
-
-## Commands
-
-| Command | Description |
-| --- | --- |
-| `set`, `unset`, `incr`, `append`, `global`, `info exists` | Variables |
-| `if`, `while`, `for`, `foreach`, `break`, `continue` | Control flow |
-| `proc`, `return` | Procedures, with default arguments and `args` |
-| `expr` | Arithmetic, comparisons, bitwise, logical, `?:`, `eq`, `ne`, `in`, `ni`, and `abs`, `bool`, `double`, `int`, `max`, `min`, `round` |
-| `eval`, `catch`, `error` | Evaluation and errors |
-| `list`, `llength`, `lindex`, `lrange`, `lappend`, `lassign`, `concat`, `join`, `split` | Lists |
-| `string` | `compare`, `equal`, `first`, `index`, `last`, `length`, `match`, `range`, `repeat`, `tolower`, `toupper`, `trim`, `trimleft`, `trimright` |
-| `format` | Formatting like `sprintf()`, with `%d %i %u %o %x %X %b %c %s %f %e %E %g %G %a %A %p`, flags, widths, precisions and `%n$` positions |
-| `puts` | Output, through `TCL_SetOutput()` |
-| `gets stdin ?varName?` | A line of input, through `TCL_SetInput()` |
+- `MICROTCL_VSNPRINTF` and `MICROTCL_NO_STDIO`: `puts` is discarded and `gets` has no input, unless `TCL_SetOutput()` or `TCL_SetInput()` are used
+- `MICROTCL_VSNPRINTF`, `MICROTCL_OUTPUT` and `MICROTCL_INPUT`: `puts` and `gets` use yours
 
 ## Differences from Tcl
 
-- Whole numbers are C `int`s, and wrap around rather than growing. Other numbers are `float`s, rather than `double`s, so they have about 7 significant digits. A whole number too large for an `int`, like `3000000000`, is a float.
-- Strings are bytes, so `string length` counts bytes rather than characters.
-- Arrays are variables named like `name(index)`, without the `array` command.
-- `**` only takes whole exponents, and there are no other math functions, like `sqrt`.
-- `format`'s `l` size is accepted, but numbers are always `int`s.
-- There's no `{*}`, namespaces, `upvar`, `uplevel`, `switch`, `regexp`, or `dict`.
-- Expression syntax errors are reported more simply.
+- Whole numbers are C `int`s, and wrap around rather than growing
+- Other numbers are `float`s, rather than `double`s, so they have about 7 significant digits
+- Strings are bytes, so `string length` counts bytes rather than characters
+- Arrays are variables named like `name(index)`, without the `array` command
+- `**` only takes whole exponents, and there are no other math functions, like `sqrt`
+- `format`'s `l` size is accepted, but numbers are always `int`s
+- There's no `{*}`, namespaces, `upvar`, `uplevel`, `switch`, `regexp`, or `dict`
+- Expression syntax errors are reported more simply
 
-## API
+## tclsh
 
-```c
-int TCL_GetVersion(void);
-TCL* TCL_Init(void);
-void TCL_Quit(TCL* tcl);
-TCL_Result TCL_Eval(TCL* tcl, const char* script);
-TCL_Result TCL_EvalExpr(TCL* tcl, const char* expression);
-const char* TCL_GetResult(TCL* tcl);
-int TCL_GetErrorLine(TCL* tcl);
-TCL_Result TCL_SetResult(TCL* tcl, const char* text);
-TCL_Result TCL_SetResultf(TCL* tcl, const char* format, ...);
-TCL_Result TCL_SetInt(TCL* tcl, int value);
-TCL_Result TCL_SetFloat(TCL* tcl, float value);
-TCL_Result TCL_SetBoolean(TCL* tcl, int value);
-TCL_Result TCL_Error(TCL* tcl, const char* format, ...);
-int TCL_CreateCommand(TCL* tcl, const char* name, TCL_CommandFunc func, void* userdata, TCL_DeleteFunc deleteFunc);
-int TCL_DeleteCommand(TCL* tcl, const char* name);
-const char* TCL_GetVar(TCL* tcl, const char* name);
-TCL_Result TCL_SetVar(TCL* tcl, const char* name, const char* value);
-int TCL_UnsetVar(TCL* tcl, const char* name);
-TCL_Result TCL_GetInt(TCL* tcl, const char* text, int* value);
-TCL_Result TCL_GetFloat(TCL* tcl, const char* text, float* value);
-TCL_Result TCL_GetBoolean(TCL* tcl, const char* text, int* value);
-char** TCL_SplitList(TCL* tcl, const char* list, int* count);
-char* TCL_Merge(int count, const char* const* items);
-void TCL_Free(void* memory);
-void TCL_SetOutput(TCL* tcl, TCL_OutputFunc func, void* userdata);
-void TCL_SetInput(TCL* tcl, TCL_InputFunc func, void* userdata);
-void TCL_SetUserData(TCL* tcl, void* userdata);
-void* TCL_GetUserData(TCL* tcl);
+[bin/tclsh.c](bin/tclsh.c) is a shell for MicroTCL, like Tcl's. Run it alone for an interactive shell, or give it a script, which gets `argv0`, `argv`, `argc` and `exit`.
+
+```bash
+./build/tclsh
+./build/tclsh hello.tcl first second
 ```
 
 ## Build
@@ -186,10 +177,4 @@ ctest --test-dir build --output-on-failure
 
 ## License
 
-Unless stated otherwise, all works are:
-
-- Copyright (c) 2026 [Rob Loach](https://robloach.net)
-
-... and licensed under:
-
-- [zlib License](LICENSE)
+[zlib](LICENSE), Copyright (c) 2026 [Rob Loach](https://robloach.net)

@@ -65,11 +65,11 @@ int main(void) {
     int number = 0;
     int truth = 0;
     tests++;
-    failures += (TCL_GetInt(tcl, "42", &number) == TCL_OK && number == 42) ? 0 : 1;
+    failures += (TCL_ParseInt(tcl, "42", &number) == TCL_OK && number == 42) ? 0 : 1;
     tests++;
-    failures += (TCL_GetBoolean(tcl, "yes", &truth) == TCL_OK && truth == 1) ? 0 : 1;
+    failures += (TCL_ParseBoolean(tcl, "yes", &truth) == TCL_OK && truth == 1) ? 0 : 1;
     tests++;
-    failures += (TCL_GetBoolean(tcl, "0.5", &truth) == TCL_ERROR) ? 0 : 1;
+    failures += (TCL_ParseBoolean(tcl, "0.5", &truth) == TCL_ERROR) ? 0 : 1;
 
     // No string, list or format commands.
     EVAL_ERROR("string length abc", "invalid command name \"string\"");
@@ -80,7 +80,7 @@ int main(void) {
 
     // The list functions in the API stay.
     const char* items[] = {"a", "b c"};
-    char* list = TCL_Merge(2, items);
+    char* list = TCL_MergeList(2, items);
     tests++;
     failures += (list != NULL && strcmp(list, "a {b c}") == 0) ? 0 : 1;
     TCL_Free(list);

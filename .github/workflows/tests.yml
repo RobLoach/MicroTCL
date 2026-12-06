@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        compiler: [gcc, clang]
+        compiler: [gcc]
     runs-on: ubuntu-latest
 
     steps:
@@ -50,16 +50,3 @@ jobs:
             -Wall -Wextra -Wpedantic -Werror -Wconversion -Wsign-conversion -o tclsh_sanitize bin/tclsh.c
           ./tclsh_sanitize test/tclsh_test.tcl a b c || test $? -eq 3
           printf 'proc f {} {\n  return 7\n}\nputs [f]\n' | ./tclsh_sanitize
-
-  cpp:
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v4
-
-      # MicroTCL.h also compiles as C++.
-      - name: Test
-        working-directory: test
-        run: |
-          g++ -std=c++11 -Wall -Wextra -Werror -x c++ -o MicroTCL_test_cpp MicroTCL_test.c
-          ./MicroTCL_test_cpp

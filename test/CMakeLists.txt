@@ -33,7 +33,7 @@ if (NOT MSVC)
     set_tests_properties(MicroTCL_test_no_stdio PROPERTIES PASS_REGULAR_EXPRESSION "MICROTCL_NO_STDIO needs MICROTCL_VSNPRINTF")
 endif()
 
-# tclsh, running a script with arguments, from stdin, and reading stdin with gets.
+# tclsh, running a script with arguments, the interactive shell, and reading stdin with gets.
 if (MICROTCL_BUILD_TCLSH)
     add_test(NAME tclsh_script COMMAND tclsh ${CMAKE_CURRENT_SOURCE_DIR}/tclsh_test.tcl a b c)
     set_tests_properties(tclsh_script PROPERTIES
@@ -43,7 +43,7 @@ if (MICROTCL_BUILD_TCLSH)
     set_tests_properties(tclsh_exit_code PROPERTIES WILL_FAIL TRUE)
     add_test(NAME tclsh_stdin COMMAND sh -c "printf 'set x 5\\nproc f {} {\\n  return 7\\n}\\nputs [f]\\nnope\\n' | $<TARGET_FILE:tclsh>")
     set_tests_properties(tclsh_stdin PROPERTIES
-        PASS_REGULAR_EXPRESSION "^7\nstdin:6: invalid command name \"nope\"\n$"
+        PASS_REGULAR_EXPRESSION "^% 5\n% > > % 7\n% invalid command name \"nope\"\n% \n$"
     )
     add_test(NAME tclsh_gets COMMAND sh -c "printf 'one\\ntwo\\r\\nthree' | $<TARGET_FILE:tclsh> ${CMAKE_CURRENT_SOURCE_DIR}/tclsh_gets.tcl")
     set_tests_properties(tclsh_gets PROPERTIES

@@ -170,7 +170,7 @@ static void test_error_line(TCL* tcl) {
     CHECK(TCL_GetErrorLine(tcl) == 1);
 
     // An error in a script that a command evaluates keeps its line from that script.
-    CHECK(TCL_CreateCommand(tcl, "run", test_run, NULL, NULL));
+    CHECK(TCL_CreateCommand(tcl, "run", test_run, NULL, NULL) == TCL_OK);
     CHECK(TCL_Eval(tcl, "set a 1\nrun {set b 2\nset c 3\nnope}") == TCL_ERROR);
     CHECK(TCL_GetErrorLine(tcl) == 3);
     CHECK(TCL_Eval(tcl, "set a 1\nrun {set b 2}\nnope") == TCL_ERROR);
@@ -359,9 +359,9 @@ static void test_lists(TCL* tcl) {
     EVAL_ERROR("llength {a {b}c}", "list element in braces followed by \"c\" instead of space");
     EVAL_ERROR("lindex {a} bogus", "bad index \"bogus\": must be integer?[+-]integer? or end?[+-]integer?");
 
-    // TCL_SplitList() and TCL_Merge() round trip.
+    // TCL_SplitList() and TCL_MergeList() round trip.
     const char* items[] = {"a", "b c", "", "{", "x\"y", "#hash", "trailing\\"};
-    char* list = TCL_Merge(7, items);
+    char* list = TCL_MergeList(7, items);
     CHECK(list != NULL);
     int count = 0;
     char** split = TCL_SplitList(tcl, list, &count);
@@ -452,32 +452,32 @@ static void test_variables(TCL* tcl) {
 
     int number = 0;
     int truth = 0;
-    CHECK(TCL_GetInt(tcl, " -0x10 ", &number) == TCL_OK && number == -16);
-    CHECK(TCL_GetInt(tcl, "2147483647", &number) == TCL_OK && number == INT_MAX);
-    CHECK(TCL_GetInt(tcl, "-2147483648", &number) == TCL_OK && number == INT_MIN);
-    CHECK(TCL_GetInt(tcl, "2147483648", &number) == TCL_ERROR);
-    CHECK(TCL_GetInt(tcl, "-2147483649", &number) == TCL_ERROR);
-    CHECK(TCL_GetInt(tcl, "0xffffffff", &number) == TCL_ERROR);
-    CHECK(TCL_GetInt(tcl, "1.5", &number) == TCL_ERROR);
+    CHECK(TCL_ParseInt(tcl, " -0x10 ", &number) == TCL_OK && number == -16);
+    CHECK(TCL_ParseInt(tcl, "2147483647", &number) == TCL_OK && number == INT_MAX);
+    CHECK(TCL_ParseInt(tcl, "-2147483648", &number) == TCL_OK && number == INT_MIN);
+    CHECK(TCL_ParseInt(tcl, "2147483648", &number) == TCL_ERROR);
+    CHECK(TCL_ParseInt(tcl, "-2147483649", &number) == TCL_ERROR);
+    CHECK(TCL_ParseInt(tcl, "0xffffffff", &number) == TCL_ERROR);
+    CHECK(TCL_ParseInt(tcl, "1.5", &number) == TCL_ERROR);
     CHECK(strcmp(TCL_GetResult(tcl), "expected integer but got \"1.5\"") == 0);
     float real = 0.0f;
-    CHECK(TCL_GetFloat(tcl, "2.5", &real) == TCL_OK && real == 2.5f);
-    CHECK(TCL_GetFloat(tcl, "inf", &real) == TCL_ERROR);
-    CHECK(TCL_GetBoolean(tcl, "Yes", &truth) == TCL_OK && truth == 1);
-    CHECK(TCL_GetBoolean(tcl, "off", &truth) == TCL_OK && truth == 0);
-    CHECK(TCL_GetBoolean(tcl, "maybe", &truth) == TCL_ERROR);
+    CHECK(TCL_ParseFloat(tcl, "2.5", &real) == TCL_OK && real == 2.5f);
+    CHECK(TCL_ParseFloat(tcl, "inf", &real) == TCL_ERROR);
+    CHECK(TCL_ParseBoolean(tcl, "Yes", &truth) == TCL_OK && truth == 1);
+    CHECK(TCL_ParseBoolean(tcl, "off", &truth) == TCL_OK && truth == 0);
+    CHECK(TCL_ParseBoolean(tcl, "maybe", &truth) == TCL_ERROR);
 }
 
 static void test_commands(TCL* tcl) {
     static int one = 1;
     static int ten = 10;
     deleted = 0;
-    CHECK(TCL_CreateCommand(tcl, "hello", test_hello, &one, test_delete));
+    CHECK(TCL_CreateCommand(tcl, "hello", test_hello, &one, test_delete) == TCL_OK);
     EVAL("hello Rob", "Hello, Rob! (1)");
     EVAL_ERROR("hello", "wrong # args: should be \"hello name\"");
 
     // Replacing a command frees its userdata.
-    CHECK(TCL_CreateCommand(tcl, "hello", test_hello, &ten, test_delete));
+    CHECK(TCL_CreateCommand(tcl, "hello", test_hello, &ten, test_delete) == TCL_OK);
     CHECK(deleted == 1);
     EVAL("hello you", "Hello, you! (10)");
     CHECK(TCL_DeleteCommand(tcl, "hello"));
@@ -519,28 +519,134 @@ static void test_commands(TCL* tcl) {
 
     CHECK(TCL_EvalExpr(tcl, "6 * 7") == TCL_OK);
     CHECK(strcmp(TCL_GetResult(tcl), "42") == 0);
-    CHECK(TCL_SetInt(tcl, -5) == TCL_OK && strcmp(TCL_GetResult(tcl), "-5") == 0);
+    CHECK(TCL_SetResultInt(tcl, -5) == TCL_OK && strcmp(TCL_GetResult(tcl), "-5") == 0);
     CHECK(TCL_Error(tcl, "bad %s", "thing") == TCL_ERROR && strcmp(TCL_GetResult(tcl), "bad thing") == 0);
     CHECK(TCL_GetVersion() == MICROTCL_VERSION);
 
     // Typed results.
-    CHECK(TCL_SetFloat(tcl, 2.0f) == TCL_OK && strcmp(TCL_GetResult(tcl), "2.0") == 0);
-    CHECK(TCL_SetFloat(tcl, 1e20f) == TCL_OK && strcmp(TCL_GetResult(tcl), "1e+20") == 0);
-    CHECK(TCL_SetFloat(tcl, 1e16f) == TCL_OK && strcmp(TCL_GetResult(tcl), "10000000272564224.0") == 0);
-    CHECK(TCL_SetFloat(tcl, 1234.5f) == TCL_OK && strcmp(TCL_GetResult(tcl), "1234.5") == 0);
-    CHECK(TCL_SetFloat(tcl, -0.00025f) == TCL_OK && strcmp(TCL_GetResult(tcl), "-0.00025") == 0);
-    CHECK(TCL_SetFloat(tcl, 0.1f) == TCL_OK && strcmp(TCL_GetResult(tcl), "0.1") == 0);
-    CHECK(TCL_SetFloat(tcl, 1.0f / 3.0f) == TCL_OK && strcmp(TCL_GetResult(tcl), "0.33333334") == 0);
-    CHECK(TCL_SetFloat(tcl, 3.4028235e38f) == TCL_OK && strcmp(TCL_GetResult(tcl), "3.4028235e+38") == 0);
-    CHECK(TCL_SetBoolean(tcl, 5) == TCL_OK && strcmp(TCL_GetResult(tcl), "1") == 0);
-    CHECK(TCL_SetBoolean(tcl, 0) == TCL_OK && strcmp(TCL_GetResult(tcl), "0") == 0);
+    CHECK(TCL_SetResultFloat(tcl, 2.0f) == TCL_OK && strcmp(TCL_GetResult(tcl), "2.0") == 0);
+    CHECK(TCL_SetResultFloat(tcl, 1e20f) == TCL_OK && strcmp(TCL_GetResult(tcl), "1e+20") == 0);
+    CHECK(TCL_SetResultFloat(tcl, 1e16f) == TCL_OK && strcmp(TCL_GetResult(tcl), "10000000272564224.0") == 0);
+    CHECK(TCL_SetResultFloat(tcl, 1234.5f) == TCL_OK && strcmp(TCL_GetResult(tcl), "1234.5") == 0);
+    CHECK(TCL_SetResultFloat(tcl, -0.00025f) == TCL_OK && strcmp(TCL_GetResult(tcl), "-0.00025") == 0);
+    CHECK(TCL_SetResultFloat(tcl, 0.1f) == TCL_OK && strcmp(TCL_GetResult(tcl), "0.1") == 0);
+    CHECK(TCL_SetResultFloat(tcl, 1.0f / 3.0f) == TCL_OK && strcmp(TCL_GetResult(tcl), "0.33333334") == 0);
+    CHECK(TCL_SetResultFloat(tcl, 3.4028235e38f) == TCL_OK && strcmp(TCL_GetResult(tcl), "3.4028235e+38") == 0);
+    CHECK(TCL_SetResultBoolean(tcl, 5) == TCL_OK && strcmp(TCL_GetResult(tcl), "1") == 0);
+    CHECK(TCL_SetResultBoolean(tcl, 0) == TCL_OK && strcmp(TCL_GetResult(tcl), "0") == 0);
 
+    // Typed variables.
+    CHECK(TCL_SetVarInt(tcl, "typed", -5) == TCL_OK && strcmp(TCL_GetVar(tcl, "typed"), "-5") == 0);
+    CHECK(TCL_SetVarFloat(tcl, "typed", 2.0f) == TCL_OK && strcmp(TCL_GetVar(tcl, "typed"), "2.0") == 0);
+    CHECK(TCL_SetVarFloat(tcl, "typed", 0.1f) == TCL_OK && strcmp(TCL_GetVar(tcl, "typed"), "0.1") == 0);
+    EVAL("expr {$typed * 2}", "0.2");
+    CHECK(TCL_SetVarInt(tcl, NULL, 1) == TCL_ERROR);
+    int typedInt = 0;
+    float typedFloat = 0.0f;
+    CHECK(TCL_SetVarInt(tcl, "typed", -5) == TCL_OK && TCL_GetVarInt(tcl, "typed", &typedInt) == TCL_OK && typedInt == -5);
+    CHECK(TCL_GetVarFloat(tcl, "typed", &typedFloat) == TCL_OK && typedFloat == -5.0f);
+    CHECK(TCL_SetVarFloat(tcl, "typed", 1.5f) == TCL_OK && TCL_GetVarFloat(tcl, "typed", &typedFloat) == TCL_OK && typedFloat == 1.5f);
+    CHECK(TCL_GetVarInt(tcl, "typed", &typedInt) == TCL_ERROR && strcmp(TCL_GetResult(tcl), "expected integer but got \"1.5\"") == 0);
+    CHECK(TCL_GetVarInt(tcl, "missing", &typedInt) == TCL_ERROR && strcmp(TCL_GetResult(tcl), "can't read \"missing\": no such variable") == 0);
+    CHECK(TCL_GetVarFloat(tcl, "missing", &typedFloat) == TCL_ERROR && strcmp(TCL_GetResult(tcl), "can't read \"missing\": no such variable") == 0);
+    CHECK(TCL_GetVarInt(tcl, NULL, &typedInt) == TCL_ERROR);
+    int typedBoolean = 0;
+    CHECK(TCL_SetVarBoolean(tcl, "typed", 5) == TCL_OK && strcmp(TCL_GetVar(tcl, "typed"), "1") == 0);
+    CHECK(TCL_GetVarBoolean(tcl, "typed", &typedBoolean) == TCL_OK && typedBoolean == 1);
+    CHECK(TCL_SetVarBoolean(tcl, "typed", 0) == TCL_OK && TCL_GetVarBoolean(tcl, "typed", &typedBoolean) == TCL_OK && typedBoolean == 0);
+    CHECK(TCL_SetVar(tcl, "typed", "yes") == TCL_OK && TCL_GetVarBoolean(tcl, "typed", &typedBoolean) == TCL_OK && typedBoolean == 1);
+    CHECK(TCL_SetVar(tcl, "typed", "maybe") == TCL_OK && TCL_GetVarBoolean(tcl, "typed", &typedBoolean) == TCL_ERROR);
+    CHECK(strcmp(TCL_GetResult(tcl), "expected boolean value but got \"maybe\"") == 0);
+    CHECK(TCL_GetVarBoolean(tcl, "missing", &typedBoolean) == TCL_ERROR && strcmp(TCL_GetResult(tcl), "can't read \"missing\": no such variable") == 0);
+    // Typed results, read back.
+    int whole = 0;
     float single = 0.0f;
-    CHECK(TCL_GetFloat(tcl, "1.5", &single) == TCL_OK && single == 1.5f);
-    CHECK(TCL_GetFloat(tcl, "-2", &single) == TCL_OK && single == -2.0f);
-    CHECK(TCL_GetFloat(tcl, "1e39", &single) == TCL_ERROR);
+    CHECK(TCL_EvalExpr(tcl, "6 * 7") == TCL_OK && TCL_GetResultInt(tcl, &whole) == TCL_OK && whole == 42);
+    CHECK(TCL_EvalExpr(tcl, "1.5 * 2") == TCL_OK && TCL_GetResultFloat(tcl, &single) == TCL_OK && single == 3.0f);
+    CHECK(TCL_SetResult(tcl, "yes") == TCL_OK && TCL_GetResultBoolean(tcl, &whole) == TCL_OK && whole == 1);
+    TCL_SetResult(tcl, "abc");
+    CHECK(TCL_GetResultInt(tcl, &whole) == TCL_ERROR && strcmp(TCL_GetResult(tcl), "expected integer but got \"abc\"") == 0);
+    TCL_SetResult(tcl, "abc");
+    CHECK(TCL_GetResultFloat(tcl, &single) == TCL_ERROR && strcmp(TCL_GetResult(tcl), "expected floating-point number but got \"abc\"") == 0);
+    TCL_SetResult(tcl, "abc");
+    CHECK(TCL_GetResultBoolean(tcl, &whole) == TCL_ERROR && strcmp(TCL_GetResult(tcl), "expected boolean value but got \"abc\"") == 0);
+
+    // A result made from the result itself, both short and longer than a small buffer.
+    TCL_SetResult(tcl, "abc");
+    CHECK(TCL_SetResult(tcl, TCL_GetResult(tcl)) == TCL_OK && strcmp(TCL_GetResult(tcl), "abc") == 0);
+    CHECK(TCL_SetResultf(tcl, "<%s>", TCL_GetResult(tcl)) == TCL_OK && strcmp(TCL_GetResult(tcl), "<abc>") == 0);
+    CHECK(TCL_Error(tcl, "failed: %s", TCL_GetResult(tcl)) == TCL_ERROR && strcmp(TCL_GetResult(tcl), "failed: <abc>") == 0);
+    CHECK(TCL_Eval(tcl, "string repeat x 300") == TCL_OK);
+    CHECK(TCL_SetResultf(tcl, "<%s>", TCL_GetResult(tcl)) == TCL_OK && strlen(TCL_GetResult(tcl)) == 302);
+    CHECK(TCL_GetResult(tcl)[0] == '<' && TCL_GetResult(tcl)[1] == 'x' && TCL_GetResult(tcl)[301] == '>');
+
+    // Without an interpreter, they fail rather than crash.
+    CHECK(TCL_SetResult(NULL, "x") == TCL_ERROR && TCL_SetResultf(NULL, "%d", 1) == TCL_ERROR && TCL_SetResultInt(NULL, 1) == TCL_ERROR);
+    CHECK(TCL_SetResultFloat(NULL, 1.0f) == TCL_ERROR && TCL_SetResultBoolean(NULL, 1) == TCL_ERROR);
+    CHECK(TCL_Error(NULL, "x") == TCL_ERROR && TCL_WrongArgs(NULL, "x") == TCL_ERROR);
+    CHECK(TCL_ParseInt(NULL, "abc", &whole) == TCL_ERROR && TCL_ParseInt(NULL, "12", &whole) == TCL_OK && whole == 12);
+    CHECK(TCL_ParseFloat(NULL, "abc", &single) == TCL_ERROR && TCL_ParseBoolean(NULL, "abc", &whole) == TCL_ERROR);
+    CHECK(TCL_GetResultInt(NULL, &whole) == TCL_ERROR && TCL_GetResultFloat(NULL, &single) == TCL_ERROR && TCL_GetResultBoolean(NULL, &whole) == TCL_ERROR);
+    CHECK(TCL_GetVarInt(NULL, "x", &whole) == TCL_ERROR && TCL_GetVarFloat(NULL, "x", &single) == TCL_ERROR && TCL_GetVarBoolean(NULL, "x", &whole) == TCL_ERROR);
+    CHECK(TCL_SetVarInt(NULL, "x", 1) == TCL_ERROR && TCL_SetVarFloat(NULL, "x", 1.0f) == TCL_ERROR && TCL_SetVarBoolean(NULL, "x", 1) == TCL_ERROR);
+    CHECK(TCL_CreateCommand(NULL, "x", test_hello, NULL, NULL) == TCL_ERROR);
+    TCL_SetCommandLimit(NULL, 1);
+    int splitCount = 0;
+    CHECK(TCL_SplitList(NULL, "a b", &splitCount) == NULL);
+
+    CHECK(TCL_WrongArgs(tcl, "hello name") == TCL_ERROR && strcmp(TCL_GetResult(tcl), "wrong # args: should be \"hello name\"") == 0);
+
+    // The command limit stops a script that runs for too long, even when it's caught.
+    TCL_SetCommandLimit(tcl, 1000);
+    EVAL_ERROR("while {1} {}", "command count limit exceeded");
+    EVAL_ERROR("for {} {1} {} {}", "command count limit exceeded");
+    EVAL_ERROR("set i 0\nwhile {1} {incr i}", "command count limit exceeded");
+    CHECK(TCL_GetErrorLine(tcl) == 2);
+    EVAL_ERROR("catch {while {1} {}}", "command count limit exceeded");
+    EVAL_ERROR("while {1} {catch {while {1} {}}}", "command count limit exceeded");
+    EVAL_ERROR("proc spin {} {while {1} {}}; catch {spin} msg; set msg", "command count limit exceeded");
+    CHECK(TCL_EvalExpr(tcl, "[while {1} {}]") == TCL_ERROR && strcmp(TCL_GetResult(tcl), "command count limit exceeded") == 0);
+    // Each evaluation starts counting again, and a script within the limit runs.
+    EVAL("set i 0; while {$i < 100} {incr i}; set i", "100");
+    EVAL("catch {error oops} msg; set msg", "oops");
+    TCL_SetCommandLimit(tcl, 3);
+    EVAL("set a 1; set b 2", "2");
+    EVAL_ERROR("set a 1; set b 2; set c 3", "command count limit exceeded");
+    TCL_SetCommandLimit(tcl, 0);
+    EVAL("set i 0; while {$i < 5000} {incr i}; set i", "5000");
+
+    // The string limit stops a string from growing, wherever it's made.
+    TCL_SetStringLimit(tcl, 64);
+    EVAL("set s {}; for {set i 0} {$i < 64} {incr i} {append s x}; string length $s", "64");
+    EVAL_ERROR("append s x", "out of memory");
+    EVAL_ERROR("set t {}; while {1} {append t abcdefgh}", "out of memory");
+    EVAL_ERROR("string repeat x 65", "out of memory");
+    EVAL("string length [string repeat x 64]", "64");
+    EVAL_ERROR("set big \"$s$s\"", "out of memory");
+    EVAL_ERROR("list $s $s", "out of memory");
+    EVAL_ERROR("concat $s $s", "out of memory");
+    EVAL_ERROR("format %100d 1", "out of memory");
+    EVAL_ERROR("expr {\"$s$s\" eq {}}", "out of memory");
+    EVAL_ERROR("proc all {args} {return $args}; all $s $s", "out of memory");
+    TCL_SetStringLimit(tcl, 0);
+    EVAL("string length [string repeat x 5000]", "5000");
+    EVAL("string length \"$s$s\"", "128");
+
+    // The depth limit stops scripts from nesting too deeply.
+    TCL_SetDepthLimit(tcl, 20);
+    EVAL("proc down {n} {if {$n > 0} {down [expr {$n - 1}]}; return done}; down 3", "done");
+    EVAL_ERROR("down 100", "too many nested evaluations (infinite loop?)");
+    EVAL_ERROR("proc forever {} {forever}; forever", "too many nested evaluations (infinite loop?)");
+    TCL_SetDepthLimit(tcl, 0);
+    EVAL("down 100", "done");
+    TCL_SetDepthLimit(NULL, 1);
+    TCL_SetStringLimit(NULL, 1);
+
+    CHECK(TCL_ParseFloat(tcl, "1.5", &single) == TCL_OK && single == 1.5f);
+    CHECK(TCL_ParseFloat(tcl, "-2", &single) == TCL_OK && single == -2.0f);
+    CHECK(TCL_ParseFloat(tcl, "1e39", &single) == TCL_ERROR);
     CHECK(strcmp(TCL_GetResult(tcl), "floating-point value \"1e39\" too large for a float") == 0);
-    CHECK(TCL_GetFloat(tcl, "abc", &single) == TCL_ERROR);
+    CHECK(TCL_ParseFloat(tcl, "abc", &single) == TCL_ERROR);
 }
 
 /* Runs everything, which is also run while memory runs out at each point. */

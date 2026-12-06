@@ -3,32 +3,14 @@
  *
  * Usage:
  *   tclsh                    Read commands interactively, printing each result.
- *   tclsh file.tcl ?arg ...? Run a script, with argv0, argv and argc set like Tcl's tclsh. It
- *                            can read stdin with gets.
- *   tclsh < file.tcl         Run the script from stdin.
+ *   tclsh file.tcl ?arg ...? Run a script.
  *
  * Sets tcl_interactive to 1 in the interactive shell, and 0 otherwise, like Tcl's tclsh. Adds the
- * exit command, which ends the shell with an optional exit code. Define TCLSH_NO_MAIN to
- * include it without its main(), like its tests do.
+ * exit command, which ends the shell with an optional exit code.
  */
-// isatty() is POSIX rather than C99.
-#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
-#define _POSIX_C_SOURCE 200112L
-#endif
-
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-#if defined(_WIN32)
-#include <io.h>
-#define TCLSH_INTERACTIVE() _isatty(_fileno(stdin))
-#elif defined(__unix__) || defined(__APPLE__)
-#include <unistd.h>
-#define TCLSH_INTERACTIVE() isatty(STDIN_FILENO)
-#else
-#define TCLSH_INTERACTIVE() 1
-#endif
 
 #define MICROTCL_IMPLEMENTATION
 #include "../MicroTCL.h"
@@ -170,9 +152,9 @@ static TCL_Result Exit(TCL* tcl, int argc, const char* argv[], void* userdata) {
     (void)userdata;
     int code = 0;
     if (argc > 2) {
-        return TCL_Error(tcl, "wrong # args: should be \"exit ?returnCode?\"");
+        return TCL_WrongArgs(tcl, "exit ?returnCode?");
     }
-    if (argc == 2 && TCL_GetInt(tcl, argv[1], &code) != TCL_OK) {
+    if (argc == 2 && TCL_ParseInt(tcl, argv[1], &code) != TCL_OK) {
         return TCL_ERROR;
     }
     fflush(stdout);
@@ -280,16 +262,14 @@ int main(int argc, char* argv[]) {
 
     // argv0, argv and argc, like Tcl's tclsh.
     TCL_SetVar(tcl, "argv0", (argc > 1) ? argv[1] : argv[0]);
-    char* args = TCL_Merge((argc > 2) ? argc - 2 : 0, (const char* const*)argv + 2);
+    char* args = TCL_MergeList((argc > 2) ? argc - 2 : 0, (const char* const*)argv + 2);
     TCL_SetVar(tcl, "argv", (args != NULL) ? args : "");
     TCL_Free(args);
     char count[16];
     snprintf(count, sizeof(count), "%d", (argc > 2) ? argc - 2 : 0);
     TCL_SetVar(tcl, "argc", count);
 
-    // Whether someone is typing, for scripts to know whether to prompt.
-    int interactive = argc <= 1 && TCLSH_INTERACTIVE();
-    TCL_SetVar(tcl, "tcl_interactive", interactive ? "1" : "0");
+    TCL_SetVar(tcl, "tcl_interactive", (argc > 1) ? "0" : "1");
 
     int result = 0;
     if (argc > 1) {
@@ -305,13 +285,8 @@ int main(int argc, char* argv[]) {
             free(script);
         }
     }
-    else if (interactive) {
-        result = Interactive();
-    }
     else {
-        char* script = ReadAll(stdin);
-        result = (script != NULL) ? RunScript("stdin", script) : 1;
-        free(script);
+        result = Interactive();
     }
 
     TCL_Quit(tcl);
