@@ -493,13 +493,12 @@ MICROTCL_API void* TCL_GetUserData(TCL* tcl);
  *
  * \code
  * #define MICROTCL_MALLOC(size) my_malloc(size)
- * #define MICROTCL_REALLOC(pointer, size) my_realloc(pointer, size)
  * #define MICROTCL_FREE(pointer) my_free(pointer)
  * #define MICROTCL_IMPLEMENTATION
  * #include "MicroTCL.h"
  * \endcode
  *
- * - MICROTCL_MALLOC, MICROTCL_REALLOC, MICROTCL_FREE: Memory, from stdlib.h.
+ * - MICROTCL_MALLOC, MICROTCL_FREE: Memory, from stdlib.h.
  * - MICROTCL_MEMCPY, MICROTCL_MEMCMP, MICROTCL_STRLEN: From string.h.
  * - MICROTCL_VSNPRINTF: Formatting, from stdio.h.
  * - MICROTCL_STRTOF: Parsing floating-point numbers, from stdlib.h.
@@ -547,14 +546,11 @@ MICROTCL_API void* TCL_GetUserData(TCL* tcl);
 
 #include <stdarg.h> /* va_list */
 
-#if !defined(MICROTCL_MALLOC) || !defined(MICROTCL_REALLOC) || !defined(MICROTCL_FREE) || (!defined(MICROTCL_STRTOF) && !defined(MICROTCL_NO_FLOAT))
+#if !defined(MICROTCL_MALLOC) || !defined(MICROTCL_FREE) || (!defined(MICROTCL_STRTOF) && !defined(MICROTCL_NO_FLOAT))
 #include <stdlib.h>
 #endif
 #ifndef MICROTCL_MALLOC
 #define MICROTCL_MALLOC(size) malloc(size)
-#endif
-#ifndef MICROTCL_REALLOC
-#define MICROTCL_REALLOC(pointer, size) realloc((pointer), (size))
 #endif
 #ifndef MICROTCL_FREE
 #define MICROTCL_FREE(pointer) free(pointer)
@@ -727,6 +723,25 @@ static char* MicroTCL_StrDup(const char* text, size_t length) {
     return copy;
 }
 
+/* Memory */
+
+/*
+ * Moves memory to a new, larger block, copying the bytes in use. A new string block starts as ""
+ * for an empty string.
+ */
+static void* MicroTCL_Realloc(void* memory, size_t used, size_t size) {
+    char* grown = (char*)MICROTCL_MALLOC(size);
+    if (grown == NULL) {
+        return NULL;
+    }
+    grown[0] = '\0';
+    if (memory != NULL && used > 0) {
+        MICROTCL_MEMCPY(grown, memory, used);
+    }
+    MICROTCL_FREE(memory);
+    return grown;
+}
+
 /* Strings */
 
 static int MicroTCL_StringReserve(MicroTCL_String* string, size_t extra) {
@@ -742,7 +757,7 @@ static int MicroTCL_StringReserve(MicroTCL_String* string, size_t extra) {
     while (capacity < needed) {
         capacity = (capacity > (size_t)-1 / 2) ? needed : capacity * 2;
     }
-    char* data = (char*)MICROTCL_REALLOC(string->data, capacity);
+    char* data = (char*)MicroTCL_Realloc(string->data, (string->data != NULL) ? string->length + 1 : 0, capacity);
     if (data == NULL) {
         return 0;
     }
@@ -1455,7 +1470,7 @@ static TCL_Result MicroTCL_EvalScript(TCL* tcl, const char* script, int nested, 
             result = MicroTCL_ParseWord(tcl, &p, nested, &word);
             if (result == TCL_OK && count >= capacity) {
                 capacity = (capacity > 0) ? capacity * 2 : 8;
-                char** grown = (char**)MICROTCL_REALLOC(words, sizeof(char*) * (size_t)capacity);
+                char** grown = (char**)MicroTCL_Realloc(words, sizeof(char*) * (size_t)count, sizeof(char*) * (size_t)capacity);
                 if (grown == NULL) {
                     result = MicroTCL_OutOfMemory(tcl);
                 }
