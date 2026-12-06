@@ -92,6 +92,7 @@ Define any of these before the implementation to use your own:
 #define MICROTCL_STRLEN(text) my_strlen(text)
 #define MICROTCL_VSNPRINTF(buffer, size, format, args) my_vsnprintf(buffer, size, format, args)
 #define MICROTCL_STRTOF(text, end) my_strtof(text, end)
+#define MICROTCL_FTOA(value, buffer, size) my_ftoa(value, buffer, size) // Writes a float, rather than vsnprintf's %e
 #define MICROTCL_OUTPUT(text, length) my_write(text, length) // Where puts writes
 #define MICROTCL_INPUT(buffer, size) my_read_line(buffer, size) // Where gets reads, returning the length
 #define MICROTCL_MAX_STRING 4096 // The most bytes a string can grow to, which defaults to INT_MAX
