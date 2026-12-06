@@ -95,7 +95,7 @@ extern "C" {
  *
  * @see MICROTCL_VERSION
  */
-#define MICROTCL_MINOR_VERSION 1
+#define MICROTCL_MINOR_VERSION 2
 
 /**
  * The micro/patch version of MicroTCL.
