@@ -40,6 +40,14 @@ jobs:
             -Wall -Wextra -Wpedantic -Werror -Wconversion -Wsign-conversion -o MicroTCL_test_sanitize MicroTCL_test.c
           ASAN_OPTIONS=detect_leaks=1 ./MicroTCL_test_sanitize
 
+      # tclsh, in strict C99, running a script and stdin.
+      - name: tclsh
+        run: |
+          gcc -std=c99 -g -O0 -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -Wall -Wextra -Wpedantic -Werror -Wconversion -Wsign-conversion -o tclsh_sanitize bin/tclsh.c
+          ./tclsh_sanitize test/tclsh_test.tcl a b c || test $? -eq 3
+          printf 'proc f {} {\n  return 7\n}\nputs [f]\n' | ./tclsh_sanitize
+
   cpp:
     runs-on: ubuntu-latest
 

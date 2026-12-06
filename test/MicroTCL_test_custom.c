@@ -132,21 +132,21 @@ static int custom_vsnprintf(char* buffer, size_t size, const char* format, va_li
 #error "MicroTCL included stdio.h"
 #endif
 
-static int expect(TCL_Interp* interp, const char* script, const char* expected) {
-    if (TCL_Eval(interp, script) != TCL_OK) {
+static int expect(TCL* tcl, const char* script, const char* expected) {
+    if (TCL_Eval(tcl, script) != TCL_OK) {
         return 0;
     }
-    const char* result = TCL_GetResult(interp);
+    const char* result = TCL_GetResult(tcl);
     return custom_memcmp(result, expected, custom_strlen(expected) + 1) == 0;
 }
 
 int main(void) {
-    TCL_Interp* interp = TCL_Init();
-    int passed = interp != 0;
-    passed = passed && expect(interp, "proc sq {n} {expr {$n * $n}}; sq 12", "144");
-    passed = passed && expect(interp, "puts {discarded}; set l {}; foreach x {1 2 3} {lappend l [sq $x]}; set l", "1 4 9");
-    passed = passed && expect(interp, "string length [string repeat ab 3]", "6");
-    passed = passed && TCL_Eval(interp, "nope") == TCL_ERROR && custom_memcmp(TCL_GetResult(interp), "invalid command name \"nope\"", 28) == 0;
-    TCL_Quit(interp);
+    TCL* tcl = TCL_Init();
+    int passed = tcl != 0;
+    passed = passed && expect(tcl, "proc sq {n} {expr {$n * $n}}; sq 12", "144");
+    passed = passed && expect(tcl, "puts {discarded}; set l {}; foreach x {1 2 3} {lappend l [sq $x]}; set l", "1 4 9");
+    passed = passed && expect(tcl, "string length [string repeat ab 3]", "6");
+    passed = passed && TCL_Eval(tcl, "nope") == TCL_ERROR && custom_memcmp(TCL_GetResult(tcl), "invalid command name \"nope\"", 28) == 0;
+    TCL_Quit(tcl);
     return passed ? 0 : 1;
 }

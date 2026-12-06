@@ -36,17 +36,17 @@ In all other files, include the header normally:
 #include "MicroTCL.h"
 
 // A command that scripts can call, like: hello World
-static TCL_Result Hello(TCL_Interp* interp, int argc, const char* argv[], void* userdata) {
+static TCL_Result Hello(TCL* tcl, int argc, const char* argv[], void* userdata) {
     (void)userdata;
     if (argc != 2) {
-        return TCL_Error(interp, "wrong # args: should be \"hello name\"");
+        return TCL_Error(tcl, "wrong # args: should be \"hello name\"");
     }
-    return TCL_SetResultf(interp, "Hello, %s!", argv[1]);
+    return TCL_SetResultf(tcl, "Hello, %s!", argv[1]);
 }
 
 int main(void) {
-    TCL_Interp* interp = TCL_Init();
-    TCL_CreateCommand(interp, "hello", Hello, NULL, NULL);
+    TCL* tcl = TCL_Init();
+    TCL_CreateCommand(tcl, "hello", Hello, NULL, NULL);
 
     const char* script =
         "proc square {n} {\n"
@@ -58,17 +58,26 @@ int main(void) {
         "}\n"
         "puts [hello \"total $total\"]\n";
 
-    if (TCL_Eval(interp, script) != TCL_OK) {
-        printf("Error on line %d: %s\n", TCL_GetErrorLine(interp), TCL_GetResult(interp));
+    if (TCL_Eval(tcl, script) != TCL_OK) {
+        printf("Error on line %d: %s\n", TCL_GetErrorLine(tcl), TCL_GetResult(tcl));
     }
 
-    TCL_Quit(interp);
+    TCL_Quit(tcl);
     return 0;
 }
 ```
 
 ```
 Hello, total 14!
+```
+
+## tclsh
+
+[bin/tclsh.c](bin/tclsh.c) is a shell for MicroTCL, like Tcl's. Run it alone for an interactive shell, or give it a script, which gets `argv0`, `argv` and `argc` like Tcl's, and an `exit` command.
+
+```bash
+./build/tclsh
+./build/tclsh hello.tcl first second
 ```
 
 ## Replacing the C standard library
@@ -117,33 +126,40 @@ A standard header is only included when something from it is still needed. Defin
 
 ```c
 int TCL_GetVersion(void);
-TCL_Interp* TCL_Init(void);
-void TCL_Quit(TCL_Interp* interp);
-TCL_Result TCL_Eval(TCL_Interp* interp, const char* script);
-TCL_Result TCL_EvalExpr(TCL_Interp* interp, const char* expression);
-const char* TCL_GetResult(TCL_Interp* interp);
-int TCL_GetErrorLine(TCL_Interp* interp);
-TCL_Result TCL_SetResult(TCL_Interp* interp, const char* text);
-TCL_Result TCL_SetResultf(TCL_Interp* interp, const char* format, ...);
-TCL_Result TCL_SetResultInt(TCL_Interp* interp, long long value);
-TCL_Result TCL_Error(TCL_Interp* interp, const char* format, ...);
-int TCL_CreateCommand(TCL_Interp* interp, const char* name, TCL_CommandFunc func, void* userdata, TCL_DeleteFunc deleteFunc);
-int TCL_DeleteCommand(TCL_Interp* interp, const char* name);
-const char* TCL_GetVar(TCL_Interp* interp, const char* name);
-TCL_Result TCL_SetVar(TCL_Interp* interp, const char* name, const char* value);
-int TCL_UnsetVar(TCL_Interp* interp, const char* name);
-TCL_Result TCL_GetInt(TCL_Interp* interp, const char* text, long long* value);
-TCL_Result TCL_GetDouble(TCL_Interp* interp, const char* text, double* value);
-TCL_Result TCL_GetBoolean(TCL_Interp* interp, const char* text, int* value);
-char** TCL_SplitList(TCL_Interp* interp, const char* list, int* count);
+TCL* TCL_Init(void);
+void TCL_Quit(TCL* tcl);
+TCL_Result TCL_Eval(TCL* tcl, const char* script);
+TCL_Result TCL_EvalExpr(TCL* tcl, const char* expression);
+int TCL_IsComplete(const char* script);
+const char* TCL_GetResult(TCL* tcl);
+int TCL_GetErrorLine(TCL* tcl);
+TCL_Result TCL_SetResult(TCL* tcl, const char* text);
+TCL_Result TCL_SetResultf(TCL* tcl, const char* format, ...);
+TCL_Result TCL_SetInt(TCL* tcl, long long value);
+TCL_Result TCL_SetDouble(TCL* tcl, double value);
+TCL_Result TCL_SetFloat(TCL* tcl, float value);
+TCL_Result TCL_SetBoolean(TCL* tcl, int value);
+TCL_Result TCL_Error(TCL* tcl, const char* format, ...);
+int TCL_CreateCommand(TCL* tcl, const char* name, TCL_CommandFunc func, void* userdata, TCL_DeleteFunc deleteFunc);
+int TCL_DeleteCommand(TCL* tcl, const char* name);
+const char* TCL_GetVar(TCL* tcl, const char* name);
+TCL_Result TCL_SetVar(TCL* tcl, const char* name, const char* value);
+int TCL_UnsetVar(TCL* tcl, const char* name);
+TCL_Result TCL_GetInt(TCL* tcl, const char* text, long long* value);
+TCL_Result TCL_GetDouble(TCL* tcl, const char* text, double* value);
+TCL_Result TCL_GetFloat(TCL* tcl, const char* text, float* value);
+TCL_Result TCL_GetBoolean(TCL* tcl, const char* text, int* value);
+char** TCL_SplitList(TCL* tcl, const char* list, int* count);
 char* TCL_Merge(int count, const char* const* items);
 void TCL_Free(void* memory);
-void TCL_SetOutput(TCL_Interp* interp, TCL_OutputFunc func, void* userdata);
-void TCL_SetUserData(TCL_Interp* interp, void* userdata);
-void* TCL_GetUserData(TCL_Interp* interp);
+void TCL_SetOutput(TCL* tcl, TCL_OutputFunc func, void* userdata);
+void TCL_SetUserData(TCL* tcl, void* userdata);
+void* TCL_GetUserData(TCL* tcl);
 ```
 
 ## Build
+
+Builds `tclsh` and runs the tests:
 
 ```bash
 cmake -B build
