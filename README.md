@@ -160,9 +160,25 @@ To leave out `stdio.h`, define either:
 
 [bin/tclsh.c](bin/tclsh.c) is a shell for MicroTCL, like Tcl's. Run it alone for an interactive shell, or give it a script, which gets `argv0`, `argv`, `argc` and `exit`.
 
+```tcl
+# hello.tcl
+if {$argc == 0} {
+    puts "usage: $argv0 name ?name ...?"
+    exit 1
+}
+foreach name $argv {
+    puts "Hello, $name!"
+}
+puts [format "Greeted %d of them." $argc]
+```
+
 ```bash
-./build/tclsh
 ./build/tclsh hello.tcl first second
+# Hello, first!
+# Hello, second!
+# Greeted 2 of them.
+
+./build/tclsh # An interactive shell
 ```
 
 ## Build
