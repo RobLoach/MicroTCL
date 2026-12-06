@@ -10,14 +10,12 @@
 static char pool[1 << 16];
 static size_t used = 0;
 
-/* A bump allocator, with the size stored before each block for realloc. */
+/* A bump allocator, which can't grow a block in place, as MicroTCL doesn't need realloc(). */
 static void* custom_malloc(size_t size) {
     size = (size + 15) & ~(size_t)15;
-    if (used + size + 16 > sizeof(pool)) {
+    if (used + size > sizeof(pool)) {
         return NULL;
     }
-    *(size_t*)(void*)(pool + used) = size;
-    used += 16;
     void* memory = pool + used;
     used += size;
     return memory;
@@ -25,17 +23,6 @@ static void* custom_malloc(size_t size) {
 
 static void custom_free(void* memory) {
     (void)memory;
-}
-
-static void* custom_realloc(void* memory, size_t size) {
-    char* grown = (char*)custom_malloc(size);
-    if (grown != NULL && memory != NULL) {
-        size_t old = *(size_t*)(void*)((char*)memory - 16);
-        for (size_t i = 0; i < old && i < size; i++) {
-            grown[i] = ((char*)memory)[i];
-        }
-    }
-    return grown;
 }
 
 static size_t custom_strlen(const char* text) {
@@ -117,7 +104,6 @@ static int custom_vsnprintf(char* buffer, size_t size, const char* format, va_li
 
 #define MICROTCL_NO_STDIO
 #define MICROTCL_MALLOC(size) custom_malloc(size)
-#define MICROTCL_REALLOC(memory, size) custom_realloc((memory), (size))
 #define MICROTCL_FREE(memory) custom_free(memory)
 #define MICROTCL_STRLEN(text) custom_strlen(text)
 #define MICROTCL_MEMCPY(destination, source, size) custom_memcpy((destination), (source), (size))
