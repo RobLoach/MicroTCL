@@ -6,7 +6,15 @@ target_link_libraries(MicroTCL_test PRIVATE MicroTCL)
 add_executable(MicroTCL_test_custom MicroTCL_test_custom.c)
 target_link_libraries(MicroTCL_test_custom PRIVATE MicroTCL)
 
-foreach(test MicroTCL_test MicroTCL_test_custom)
+# MicroTCL_test_minimal, with floats, strings and lists left out.
+add_executable(MicroTCL_test_minimal MicroTCL_test_minimal.c)
+target_link_libraries(MicroTCL_test_minimal PRIVATE MicroTCL)
+
+# tclsh_test, for how tclsh knows when a command is complete.
+add_executable(tclsh_test tclsh_test.c)
+target_link_libraries(tclsh_test PRIVATE MicroTCL)
+
+foreach(test MicroTCL_test MicroTCL_test_custom MicroTCL_test_minimal tclsh_test)
     set_target_properties(${test} PROPERTIES
         C_STANDARD 99
         C_STANDARD_REQUIRED ON
