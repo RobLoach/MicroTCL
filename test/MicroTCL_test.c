@@ -66,24 +66,24 @@ static int failures = 0;
     } while (0)
 
 /* Evaluates a script, checking its result code and value. */
-static void test_eval(TCL_Interp* interp, const char* script, TCL_Result code, const char* expected, int line) {
+static void test_eval(TCL* tcl, const char* script, TCL_Result code, const char* expected, int line) {
     tests++;
-    TCL_Result result = TCL_Eval(interp, script);
-    const char* actual = TCL_GetResult(interp);
+    TCL_Result result = TCL_Eval(tcl, script);
+    const char* actual = TCL_GetResult(tcl);
     if (result != code || strcmp(actual, expected) != 0) {
         failures++;
         printf("%s:%d: %s\n    got %d \"%s\"\n    expected %d \"%s\"\n", __FILE__, line, script, result, actual, code, expected);
     }
 }
 
-#define EVAL(script, expected) test_eval(interp, (script), TCL_OK, (expected), __LINE__)
-#define EVAL_ERROR(script, expected) test_eval(interp, (script), TCL_ERROR, (expected), __LINE__)
+#define EVAL(script, expected) test_eval(tcl, (script), TCL_OK, (expected), __LINE__)
+#define EVAL_ERROR(script, expected) test_eval(tcl, (script), TCL_ERROR, (expected), __LINE__)
 
 /* Collects what puts outputs. */
 static char output[1024];
 
-static void test_output(TCL_Interp* interp, const char* text, size_t length, void* userdata) {
-    (void)interp;
+static void test_output(TCL* tcl, const char* text, size_t length, void* userdata) {
+    (void)tcl;
     (void)userdata;
     size_t used = strlen(output);
     if (used + length < sizeof(output)) {
@@ -98,14 +98,14 @@ static void test_delete(void* userdata) {
     deleted += *(int*)userdata;
 }
 
-static TCL_Result test_hello(TCL_Interp* interp, int argc, const char* argv[], void* userdata) {
+static TCL_Result test_hello(TCL* tcl, int argc, const char* argv[], void* userdata) {
     if (argc != 2) {
-        return TCL_Error(interp, "wrong # args: should be \"%s name\"", argv[0]);
+        return TCL_Error(tcl, "wrong # args: should be \"%s name\"", argv[0]);
     }
-    return TCL_SetResultf(interp, "Hello, %s! (%d)", argv[1], *(int*)userdata);
+    return TCL_SetResultf(tcl, "Hello, %s! (%d)", argv[1], *(int*)userdata);
 }
 
-static void test_parsing(TCL_Interp* interp) {
+static void test_parsing(TCL* tcl) {
     EVAL("set x 5", "5");
     EVAL("set x", "5");
     EVAL("set y \"x is $x\"", "x is 5");
@@ -145,22 +145,38 @@ static void test_parsing(TCL_Interp* interp) {
     EVAL_ERROR("set", "wrong # args: should be \"set varName ?newValue?\"");
 }
 
-static void test_error_line(TCL_Interp* interp) {
-    CHECK(TCL_Eval(interp, "set a 1\nset b 2\nnope\nset c 3") == TCL_ERROR);
-    CHECK(TCL_GetErrorLine(interp) == 3);
-    CHECK(TCL_Eval(interp, "set a 1") == TCL_OK);
-    CHECK(TCL_GetErrorLine(interp) == 0);
-
-    // A failure within a procedure is reported at the line that called it.
-    CHECK(TCL_Eval(interp, "proc fails {} {\n  set a 1\n  nope\n}\n\nfails") == TCL_ERROR);
-    CHECK(TCL_GetErrorLine(interp) == 6);
-    CHECK(TCL_Eval(interp, "set a 1\nset b [nope]") == TCL_ERROR);
-    CHECK(TCL_GetErrorLine(interp) == 2);
-    CHECK(TCL_Eval(interp, "if 1 {\n  set a 1\n  nope\n}") == TCL_ERROR);
-    CHECK(TCL_GetErrorLine(interp) == 1);
+/* Evaluates its argument as another script, like a command that runs a file. */
+static TCL_Result test_run(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)argc;
+    (void)userdata;
+    return TCL_Eval(tcl, argv[1]);
 }
 
-static void test_expr(TCL_Interp* interp) {
+static void test_error_line(TCL* tcl) {
+    CHECK(TCL_Eval(tcl, "set a 1\nset b 2\nnope\nset c 3") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 3);
+    CHECK(TCL_Eval(tcl, "set a 1") == TCL_OK);
+    CHECK(TCL_GetErrorLine(tcl) == 0);
+
+    // A failure within a procedure is reported at the line that called it.
+    CHECK(TCL_Eval(tcl, "proc fails {} {\n  set a 1\n  nope\n}\n\nfails") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 6);
+    CHECK(TCL_Eval(tcl, "set a 1\nset b [nope]") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 2);
+    CHECK(TCL_Eval(tcl, "if 1 {\n  set a 1\n  nope\n}") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 1);
+
+    // An error in a script that a command evaluates keeps its line from that script.
+    CHECK(TCL_CreateCommand(tcl, "run", test_run, NULL, NULL));
+    CHECK(TCL_Eval(tcl, "set a 1\nrun {set b 2\nset c 3\nnope}") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 3);
+    CHECK(TCL_Eval(tcl, "set a 1\nrun {set b 2}\nnope") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 3);
+    CHECK(TCL_Eval(tcl, "run {return 5}\nset after 1") == TCL_OK);
+    CHECK(TCL_DeleteCommand(tcl, "run"));
+}
+
+static void test_expr(TCL* tcl) {
     EVAL("expr {1 + 2 * 3}", "7");
     EVAL("expr {(1 + 2) * 3}", "9");
     EVAL("expr 1 + 2", "3");
@@ -244,7 +260,7 @@ static void test_expr(TCL_Interp* interp) {
     EVAL_ERROR("expr {[error boom]}", "boom");
 }
 
-static void test_control(TCL_Interp* interp) {
+static void test_control(TCL* tcl) {
     EVAL("if {1} {set r yes} else {set r no}", "yes");
     EVAL("if 0 then {set r a} elseif 1 then {set r b} else {set r c}", "b");
     EVAL("if 0 {set r a} {set r implicit}", "implicit");
@@ -269,10 +285,10 @@ static void test_control(TCL_Interp* interp) {
     EVAL_ERROR("break", "invoked \"break\" outside of a loop");
     EVAL_ERROR("continue", "invoked \"continue\" outside of a loop");
     EVAL("return early; set never 1", "early");
-    CHECK(TCL_GetVar(interp, "never") == NULL);
+    CHECK(TCL_GetVar(tcl, "never") == NULL);
 }
 
-static void test_procs(TCL_Interp* interp) {
+static void test_procs(TCL* tcl) {
     EVAL("proc add {a b} {expr {$a + $b}}; add 2 3", "5");
     EVAL("proc greet {{name World}} {return \"Hello, $name!\"}; greet", "Hello, World!");
     EVAL("greet Rob", "Hello, Rob!");
@@ -295,7 +311,7 @@ static void test_procs(TCL_Interp* interp) {
     EVAL_ERROR("proc leaky {} {break}; foreach x {1} {leaky}", "invoked \"break\" outside of a loop");
 }
 
-static void test_lists(TCL_Interp* interp) {
+static void test_lists(TCL* tcl) {
     EVAL("list a {b c} {} \\{x d\\\"", "a {b c} {} \\{x d\\\"");
     EVAL("list #a #b", "{#a} #b");
     EVAL("llength {a {b c} {} \"d e\"}", "4");
@@ -320,7 +336,7 @@ static void test_lists(TCL_Interp* interp) {
     char* list = TCL_Merge(7, items);
     CHECK(list != NULL);
     int count = 0;
-    char** split = TCL_SplitList(interp, list, &count);
+    char** split = TCL_SplitList(tcl, list, &count);
     CHECK(split != NULL && count == 7);
     for (int i = 0; split != NULL && i < count && i < 7; i++) {
         CHECK(strcmp(split[i], items[i]) == 0);
@@ -328,11 +344,11 @@ static void test_lists(TCL_Interp* interp) {
     CHECK(split != NULL && split[count] == NULL);
     TCL_Free(split);
     TCL_Free(list);
-    CHECK(TCL_SplitList(interp, "{unclosed", &count) == NULL);
-    CHECK(strcmp(TCL_GetResult(interp), "unmatched open brace in list") == 0);
+    CHECK(TCL_SplitList(tcl, "{unclosed", &count) == NULL);
+    CHECK(strcmp(TCL_GetResult(tcl), "unmatched open brace in list") == 0);
 }
 
-static void test_strings(TCL_Interp* interp) {
+static void test_strings(TCL* tcl) {
     EVAL("string length hello", "5");
     EVAL("string equal a a", "1");
     EVAL("string compare a b", "-1");
@@ -356,7 +372,7 @@ static void test_strings(TCL_Interp* interp) {
     EVAL_ERROR("string bogus x", "unknown or ambiguous subcommand \"bogus\": must be compare, equal, first, index, last, length, match, range, repeat, tolower, toupper, trim, trimleft, or trimright, with its arguments");
 }
 
-static void test_variables(TCL_Interp* interp) {
+static void test_variables(TCL* tcl) {
     EVAL("info exists newvar", "0");
     EVAL("set newvar 1; info exists newvar", "1");
     EVAL("unset newvar; info exists newvar", "0");
@@ -369,74 +385,105 @@ static void test_variables(TCL_Interp* interp) {
     EVAL("set greeting hi; proc show {} {global greeting; unset greeting}; show; info exists greeting", "0");
 
     // The C API.
-    CHECK(TCL_SetVar(interp, "fromC", "42") == TCL_OK);
+    CHECK(TCL_SetVar(tcl, "fromC", "42") == TCL_OK);
     EVAL("expr {$fromC + 1}", "43");
-    CHECK(strcmp(TCL_GetVar(interp, "fromC"), "42") == 0);
-    CHECK(TCL_UnsetVar(interp, "fromC") == 1);
-    CHECK(TCL_GetVar(interp, "fromC") == NULL);
+    CHECK(strcmp(TCL_GetVar(tcl, "fromC"), "42") == 0);
+    CHECK(TCL_UnsetVar(tcl, "fromC") == 1);
+    CHECK(TCL_GetVar(tcl, "fromC") == NULL);
 
     long long number = 0;
     double real = 0;
     int truth = 0;
-    CHECK(TCL_GetInt(interp, " -0x10 ", &number) == TCL_OK && number == -16);
-    CHECK(TCL_GetInt(interp, "9223372036854775807", &number) == TCL_OK && number == 9223372036854775807LL);
-    CHECK(TCL_GetInt(interp, "9223372036854775808", &number) == TCL_ERROR);
-    CHECK(TCL_GetInt(interp, "1.5", &number) == TCL_ERROR);
-    CHECK(strcmp(TCL_GetResult(interp), "expected integer but got \"1.5\"") == 0);
-    CHECK(TCL_GetDouble(interp, "2.5", &real) == TCL_OK && real == 2.5);
-    CHECK(TCL_GetDouble(interp, "inf", &real) == TCL_ERROR);
-    CHECK(TCL_GetBoolean(interp, "Yes", &truth) == TCL_OK && truth == 1);
-    CHECK(TCL_GetBoolean(interp, "off", &truth) == TCL_OK && truth == 0);
-    CHECK(TCL_GetBoolean(interp, "maybe", &truth) == TCL_ERROR);
+    CHECK(TCL_GetInt(tcl, " -0x10 ", &number) == TCL_OK && number == -16);
+    CHECK(TCL_GetInt(tcl, "9223372036854775807", &number) == TCL_OK && number == 9223372036854775807LL);
+    CHECK(TCL_GetInt(tcl, "9223372036854775808", &number) == TCL_ERROR);
+    CHECK(TCL_GetInt(tcl, "1.5", &number) == TCL_ERROR);
+    CHECK(strcmp(TCL_GetResult(tcl), "expected integer but got \"1.5\"") == 0);
+    CHECK(TCL_GetDouble(tcl, "2.5", &real) == TCL_OK && real == 2.5);
+    CHECK(TCL_GetDouble(tcl, "inf", &real) == TCL_ERROR);
+    CHECK(TCL_GetBoolean(tcl, "Yes", &truth) == TCL_OK && truth == 1);
+    CHECK(TCL_GetBoolean(tcl, "off", &truth) == TCL_OK && truth == 0);
+    CHECK(TCL_GetBoolean(tcl, "maybe", &truth) == TCL_ERROR);
 }
 
-static void test_commands(TCL_Interp* interp) {
+static void test_commands(TCL* tcl) {
     static int one = 1;
     static int ten = 10;
     deleted = 0;
-    CHECK(TCL_CreateCommand(interp, "hello", test_hello, &one, test_delete));
+    CHECK(TCL_CreateCommand(tcl, "hello", test_hello, &one, test_delete));
     EVAL("hello Rob", "Hello, Rob! (1)");
     EVAL_ERROR("hello", "wrong # args: should be \"hello name\"");
 
     // Replacing a command frees its userdata.
-    CHECK(TCL_CreateCommand(interp, "hello", test_hello, &ten, test_delete));
+    CHECK(TCL_CreateCommand(tcl, "hello", test_hello, &ten, test_delete));
     CHECK(deleted == 1);
     EVAL("hello you", "Hello, you! (10)");
-    CHECK(TCL_DeleteCommand(interp, "hello"));
+    CHECK(TCL_DeleteCommand(tcl, "hello"));
     CHECK(deleted == 11);
-    CHECK(!TCL_DeleteCommand(interp, "hello"));
+    CHECK(!TCL_DeleteCommand(tcl, "hello"));
     EVAL_ERROR("hello", "invalid command name \"hello\"");
 
     // puts, through the output function.
     output[0] = '\0';
-    TCL_SetOutput(interp, test_output, NULL);
+    TCL_SetOutput(tcl, test_output, NULL);
     EVAL("puts hello; puts -nonewline {a b}; puts stdout !", "");
     CHECK(strcmp(output, "hello\na b!\n") == 0);
-    TCL_SetOutput(interp, NULL, NULL);
+    TCL_SetOutput(tcl, NULL, NULL);
     EVAL("puts silent", "");
 
     int data = 7;
-    TCL_SetUserData(interp, &data);
-    CHECK(TCL_GetUserData(interp) == &data);
+    TCL_SetUserData(tcl, &data);
+    CHECK(TCL_GetUserData(tcl) == &data);
 
-    CHECK(TCL_EvalExpr(interp, "6 * 7") == TCL_OK);
-    CHECK(strcmp(TCL_GetResult(interp), "42") == 0);
-    CHECK(TCL_SetResultInt(interp, -5) == TCL_OK && strcmp(TCL_GetResult(interp), "-5") == 0);
-    CHECK(TCL_Error(interp, "bad %s", "thing") == TCL_ERROR && strcmp(TCL_GetResult(interp), "bad thing") == 0);
+    CHECK(TCL_EvalExpr(tcl, "6 * 7") == TCL_OK);
+    CHECK(strcmp(TCL_GetResult(tcl), "42") == 0);
+    CHECK(TCL_SetInt(tcl, -5) == TCL_OK && strcmp(TCL_GetResult(tcl), "-5") == 0);
+    CHECK(TCL_Error(tcl, "bad %s", "thing") == TCL_ERROR && strcmp(TCL_GetResult(tcl), "bad thing") == 0);
     CHECK(TCL_GetVersion() == MICROTCL_VERSION);
+
+    // Typed results.
+    CHECK(TCL_SetDouble(tcl, 0.1) == TCL_OK && strcmp(TCL_GetResult(tcl), "0.1") == 0);
+    CHECK(TCL_SetDouble(tcl, 2.0) == TCL_OK && strcmp(TCL_GetResult(tcl), "2.0") == 0);
+    CHECK(TCL_SetDouble(tcl, 1e20) == TCL_OK && strcmp(TCL_GetResult(tcl), "1e+20") == 0);
+    CHECK(TCL_SetFloat(tcl, 0.1f) == TCL_OK && strcmp(TCL_GetResult(tcl), "0.1") == 0);
+    CHECK(TCL_SetFloat(tcl, 1.0f / 3.0f) == TCL_OK && strcmp(TCL_GetResult(tcl), "0.33333334") == 0);
+    CHECK(TCL_SetFloat(tcl, 3.4028235e38f) == TCL_OK && strcmp(TCL_GetResult(tcl), "3.40282347e+38") == 0);
+    CHECK(TCL_SetBoolean(tcl, 5) == TCL_OK && strcmp(TCL_GetResult(tcl), "1") == 0);
+    CHECK(TCL_SetBoolean(tcl, 0) == TCL_OK && strcmp(TCL_GetResult(tcl), "0") == 0);
+
+    float single = 0.0f;
+    CHECK(TCL_GetFloat(tcl, "1.5", &single) == TCL_OK && single == 1.5f);
+    CHECK(TCL_GetFloat(tcl, "-2", &single) == TCL_OK && single == -2.0f);
+    CHECK(TCL_GetFloat(tcl, "1e39", &single) == TCL_ERROR);
+    CHECK(strcmp(TCL_GetResult(tcl), "floating-point value \"1e39\" too large for a float") == 0);
+    CHECK(TCL_GetFloat(tcl, "abc", &single) == TCL_ERROR);
+
+    // Completeness, for a shell.
+    CHECK(TCL_IsComplete("set x 1"));
+    CHECK(TCL_IsComplete(""));
+    CHECK(TCL_IsComplete("proc f {} {\n  return 1\n}"));
+    CHECK(!TCL_IsComplete("proc f {} {\n  return 1"));
+    CHECK(!TCL_IsComplete("set x [list a"));
+    CHECK(!TCL_IsComplete("set x \"abc"));
+    CHECK(!TCL_IsComplete("set x \"a[list b\""));
+    CHECK(!TCL_IsComplete("set x 1 \\"));
+    CHECK(TCL_IsComplete("set x {a\\}b}"));
+    CHECK(TCL_IsComplete("# a comment {"));
+    CHECK(!TCL_IsComplete("# a comment \\"));
+    CHECK(TCL_IsComplete("set x \"[list {a b}]\""));
 }
 
 /* Runs everything, which is also run while memory runs out at each point. */
-static void test_all(TCL_Interp* interp) {
-    test_parsing(interp);
-    test_error_line(interp);
-    test_expr(interp);
-    test_control(interp);
-    test_procs(interp);
-    test_lists(interp);
-    test_strings(interp);
-    test_variables(interp);
-    test_commands(interp);
+static void test_all(TCL* tcl) {
+    test_parsing(tcl);
+    test_error_line(tcl);
+    test_expr(tcl);
+    test_control(tcl);
+    test_procs(tcl);
+    test_lists(tcl);
+    test_strings(tcl);
+    test_variables(tcl);
+    test_commands(tcl);
 }
 
 /* Runs a script that touches most of the interpreter, while allocation n fails. */
@@ -451,18 +498,18 @@ static void test_out_of_memory(void) {
     for (long n = 0; n < 2000 && !completed; n++) {
         test_allocations_made = 0;
         test_fail_after = n;
-        TCL_Interp* interp = TCL_Init();
-        if (interp != NULL) {
-            TCL_SetOutput(interp, NULL, NULL);
-            TCL_Result result = TCL_Eval(interp, script);
+        TCL* tcl = TCL_Init();
+        if (tcl != NULL) {
+            TCL_SetOutput(tcl, NULL, NULL);
+            TCL_Result result = TCL_Eval(tcl, script);
             completed = result == TCL_OK;
             if (completed) {
-                CHECK(strcmp(TCL_GetResult(interp), "720 3 A,B,{C,D} #f00 oops 3.0") == 0);
+                CHECK(strcmp(TCL_GetResult(tcl), "720 3 A,B,{C,D} #f00 oops 3.0") == 0);
             }
             else {
                 CHECK(result == TCL_ERROR);
             }
-            TCL_Quit(interp);
+            TCL_Quit(tcl);
         }
         test_fail_after = -1;
         CHECK(test_allocations == 0);
@@ -471,11 +518,11 @@ static void test_out_of_memory(void) {
 }
 
 int main(void) {
-    TCL_Interp* interp = TCL_Init();
-    CHECK(interp != NULL);
-    TCL_SetOutput(interp, NULL, NULL);
-    test_all(interp);
-    TCL_Quit(interp);
+    TCL* tcl = TCL_Init();
+    CHECK(tcl != NULL);
+    TCL_SetOutput(tcl, NULL, NULL);
+    test_all(tcl);
+    TCL_Quit(tcl);
     TCL_Quit(NULL);
     CHECK(test_allocations == 0);
 

@@ -28,6 +28,17 @@ else()
     set(MICROTCL_IS_MAIN FALSE)
 endif()
 option(MICROTCL_BUILD_TESTS "Build the MicroTCL test suite" ${MICROTCL_IS_MAIN})
+option(MICROTCL_BUILD_TCLSH "Build tclsh, a shell for MicroTCL" ${MICROTCL_IS_MAIN})
+
+# tclsh
+if (MICROTCL_BUILD_TCLSH)
+    add_executable(tclsh bin/tclsh.c)
+    target_link_libraries(tclsh PRIVATE MicroTCL)
+    set_target_properties(tclsh PROPERTIES
+        C_STANDARD 99
+        C_STANDARD_REQUIRED ON
+    )
+endif()
 
 # Tests
 if (MICROTCL_BUILD_TESTS)

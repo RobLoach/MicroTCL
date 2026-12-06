@@ -18,3 +18,18 @@ foreach(test MicroTCL_test MicroTCL_test_custom)
     )
     add_test(NAME ${test} COMMAND ${test})
 endforeach()
+
+# tclsh, running a script with arguments, and from stdin.
+if (MICROTCL_BUILD_TCLSH)
+    add_test(NAME tclsh_script COMMAND tclsh ${CMAKE_CURRENT_SOURCE_DIR}/tclsh_test.tcl a b c)
+    set_tests_properties(tclsh_script PROPERTIES
+        PASS_REGULAR_EXPRESSION "^Hello, [^\n]*tclsh_test.tcl!\n3: a,b,c\n123\n$"
+    )
+    add_test(NAME tclsh_exit_code COMMAND tclsh ${CMAKE_CURRENT_SOURCE_DIR}/tclsh_test.tcl)
+    set_tests_properties(tclsh_exit_code PROPERTIES WILL_FAIL TRUE)
+    add_test(NAME tclsh_stdin COMMAND sh -c "printf 'set x 5\\nproc f {} {\\n  return 7\\n}\\nputs [f]\\nnope\\n' | $<TARGET_FILE:tclsh>")
+    set_tests_properties(tclsh_stdin PROPERTIES
+        PASS_REGULAR_EXPRESSION "^7\nstdin:6: invalid command name \"nope\"\n$"
+    )
+endif()
+
