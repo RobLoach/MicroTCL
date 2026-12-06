@@ -2,8 +2,9 @@
  * MicroTCL_test_custom.c - MicroTCL with every C standard library function it uses replaced.
  *
  * Memory comes from a fixed pool, there's no stdio.h, and with MICROTCL_NO_STDIO, puts is
- * discarded and gets has no input. Floats are written with MICROTCL_FTOA, as its vsnprintf has
- * no float support. Checks that none of the standard headers are needed.
+ * discarded and gets has no input. Its vsnprintf has no float support, like newlib-nano's, so floats
+ * are written with MICROTCL_FTOA, and MICROTCL_NO_FORMAT leaves out format's %f, %e and %g. Checks
+ * that none of the standard headers are needed.
  */
 #include <stdarg.h>
 #include <stddef.h>
@@ -148,6 +149,7 @@ static int custom_vsnprintf(char* buffer, size_t size, const char* format, va_li
 }
 
 #define MICROTCL_NO_STDIO
+#define MICROTCL_NO_FORMAT
 #define MICROTCL_MALLOC(size) custom_malloc(size)
 #define MICROTCL_FREE(memory) custom_free(memory)
 #define MICROTCL_STRLEN(text) custom_strlen(text)

@@ -506,7 +506,8 @@ MICROTCL_API void* TCL_GetUserData(TCL* tcl);
  *   MICROTCL_STRTOF reads back the same, like "0.1" or "1e+20". MicroTCL adds ".0" to whole numbers,
  *   like Tcl. By default, it's written the shortest way that reads back the same, with
  *   MICROTCL_VSNPRINTF's %e, which some small C libraries, like newlib-nano, leave out unless asked.
- *   The `format` command's %f, %e and %g still use MICROTCL_VSNPRINTF.
+ *   The `format` command's %f, %e and %g still use MICROTCL_VSNPRINTF, so with MICROTCL_FTOA and
+ *   MICROTCL_NO_FORMAT, MICROTCL_VSNPRINTF doesn't need to support floats.
  * - MICROTCL_OUTPUT(text, length): Where `puts` writes by default, which is stdout.
  * - MICROTCL_INPUT(buffer, size): Where `gets` reads by default, which is stdin. Like
  *   TCL_InputFunc, it reads a line, returning how many bytes it read, or 0 at the end.
@@ -1761,13 +1762,18 @@ static void MicroTCL_FormatFloat(float value, char* buffer, size_t size) {
         MICROTCL_MEMCPY(buffer + written, ".0", 3);
     }
 #else
-    // The fewest significant digits that read back the same.
+    // The fewest significant digits that read back the same, which 9 always do. More digits keep
+    // reading back once some do, so it's a binary search.
+    int fewest = 1;
     int digits = 9;
-    for (int precision = 1; precision <= 9; precision++) {
-        MicroTCL_Format(buffer, size, "%.*e", precision - 1, (double)value);
+    while (fewest < digits) {
+        int middle = (fewest + digits) / 2;
+        MicroTCL_Format(buffer, size, "%.*e", middle - 1, (double)value);
         if (MicroTCL_ReadsBack(buffer, value)) {
-            digits = precision;
-            break;
+            digits = middle;
+        }
+        else {
+            fewest = middle + 1;
         }
     }
 
