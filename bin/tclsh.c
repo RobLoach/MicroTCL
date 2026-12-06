@@ -168,7 +168,7 @@ static TCL* tcl = NULL;
 /* exit ?returnCode? */
 static TCL_Result Exit(TCL* tcl, int argc, const char* argv[], void* userdata) {
     (void)userdata;
-    long long code = 0;
+    int code = 0;
     if (argc > 2) {
         return TCL_Error(tcl, "wrong # args: should be \"exit ?returnCode?\"");
     }
@@ -176,7 +176,7 @@ static TCL_Result Exit(TCL* tcl, int argc, const char* argv[], void* userdata) {
         return TCL_ERROR;
     }
     fflush(stdout);
-    exit((int)code);
+    exit(code);
 }
 
 /* Reads a whole file or stream into memory, to free with free(). */

@@ -1,9 +1,9 @@
 /*
- * MicroTCL_test_minimal.c - MicroTCL with MICROTCL_NO_FLOAT, MICROTCL_NO_STRING, MICROTCL_NO_LISTS
- * and MICROTCL_NO_FORMAT.
+ * MicroTCL_test_minimal.c - MicroTCL with MICROTCL_NO_FLOAT, MICROTCL_NO_STRING, MICROTCL_NO_LISTS,
+ * MICROTCL_NO_FORMAT and MICROTCL_NO_EXPR_FUNCTIONS, and strings of at most 64 bytes.
  *
- * Checks that the core still works, and that what's left out is gone. Without floats, strtod()
- * isn't needed, so MICROTCL_STRTOD isn't defined, and stdlib.h comes only from malloc() and free().
+ * Checks that the core still works, and that what's left out is gone. Without floats, strtof()
+ * isn't needed, so MICROTCL_STRTOF isn't defined, and stdlib.h comes only from malloc() and free().
  */
 #include <stdio.h>
 #include <string.h>
@@ -12,11 +12,13 @@
 #define MICROTCL_NO_STRING
 #define MICROTCL_NO_LISTS
 #define MICROTCL_NO_FORMAT
+#define MICROTCL_NO_EXPR_FUNCTIONS
+#define MICROTCL_MAX_STRING 64
 #define MICROTCL_IMPLEMENTATION
 #include "../MicroTCL.h"
 
-#ifdef MICROTCL_STRTOD
-#error "MICROTCL_STRTOD shouldn't be needed with MICROTCL_NO_FLOAT"
+#ifdef MICROTCL_STRTOF
+#error "MICROTCL_STRTOF shouldn't be needed with MICROTCL_NO_FLOAT"
 #endif
 
 static int tests = 0;
@@ -41,7 +43,7 @@ int main(void) {
     // The core still works.
     EVAL("proc fact {n} {if {$n <= 1} {return 1}; expr {$n * [fact [expr {$n - 1}]]}}; fact 10", "3628800");
     EVAL("set s 0; foreach x {1 2 3} {incr s $x}; set s", "6");
-    EVAL("expr {7 / 2 + -7 % 3 + abs(-4) + min(5, 2) + max(1, 9) + round(3) + int(4)}", "27");
+    EVAL("expr {7 / 2 + -7 % 3 + 2 ** 4 + (1 << 3)}", "29");
     EVAL("expr {\"abc\" < \"abd\" && 3 == 3}", "1");
     EVAL("catch {error oops} message; set message", "oops");
 
@@ -49,8 +51,18 @@ int main(void) {
     EVAL_ERROR("set f 1.5; expr {$f + 1}", "cannot use non-numeric string \"1.5\" as left operand of \"+\"");
     EVAL_ERROR("expr {1.5 + 1}", "invalid number in expression \"1.5 + 1\"");
     EVAL_ERROR("expr {double(1)}", "invalid command name \"tcl::mathfunc::double\"");
+
+    // No expr functions.
+    EVAL_ERROR("expr {abs(-1)}", "invalid command name \"tcl::mathfunc::abs\"");
+    EVAL_ERROR("expr {max(1, 2)}", "invalid command name \"tcl::mathfunc::max\"");
+    EVAL("expr {0 && abs(1)}", "0");
+
+    // Strings stop growing at MICROTCL_MAX_STRING.
+    EVAL("set s {}; for {set i 0} {$i < 64} {incr i} {append s x}; incr i", "65");
+    EVAL_ERROR("append s x", "out of memory");
+    EVAL_ERROR("set t {}; while 1 {append t abcdefgh}", "out of memory");
     EVAL("expr {\"1.5\" eq \"1.5\"}", "1");
-    long long number = 0;
+    int number = 0;
     int truth = 0;
     tests++;
     failures += (TCL_GetInt(tcl, "42", &number) == TCL_OK && number == 42) ? 0 : 1;

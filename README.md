@@ -92,9 +92,10 @@ Define any of these before the implementation to use your own:
 #define MICROTCL_MEMCMP(a, b, size) my_memcmp(a, b, size)
 #define MICROTCL_STRLEN(text) my_strlen(text)
 #define MICROTCL_VSNPRINTF(buffer, size, format, args) my_vsnprintf(buffer, size, format, args)
-#define MICROTCL_STRTOD(text, end) my_strtod(text, end)
+#define MICROTCL_STRTOF(text, end) my_strtof(text, end)
 #define MICROTCL_OUTPUT(text, length) my_write(text, length) // Where puts writes
 #define MICROTCL_INPUT(buffer, size) my_read_line(buffer, size) // Where gets reads, returning the length
+#define MICROTCL_MAX_STRING 4096 // The most bytes a string can grow to, which defaults to INT_MAX
 #define MICROTCL_IMPLEMENTATION
 #include "MicroTCL.h"
 ```
@@ -102,13 +103,16 @@ Define any of these before the implementation to use your own:
 To make it smaller, leave parts out:
 
 ```c
-#define MICROTCL_NO_FLOAT  // Whole numbers only, without needing strtod()
-#define MICROTCL_NO_STRING // No string command
-#define MICROTCL_NO_LISTS  // No list commands, like lindex and split
-#define MICROTCL_NO_FORMAT // No format command
+#define MICROTCL_NO_FLOAT          // Whole numbers only, without needing strtof()
+#define MICROTCL_NO_STRING         // No string command
+#define MICROTCL_NO_LISTS          // No list commands, like lindex and split
+#define MICROTCL_NO_FORMAT         // No format command
+#define MICROTCL_NO_EXPR_FUNCTIONS // No expr functions, like abs() and round()
 #define MICROTCL_IMPLEMENTATION
 #include "MicroTCL.h"
 ```
+
+`MICROTCL_MAX_STRING` stops a script from using up the memory, like with `string repeat` or an `append` in a loop. A string that would grow past it fails as out of memory.
 
 A standard header is only included when something from it is still needed. `stdio.h` is left out when nothing needs it, which takes defining `MICROTCL_VSNPRINTF`, along with either `MICROTCL_NO_STDIO`, or both `MICROTCL_OUTPUT` and `MICROTCL_INPUT`. Defining `MICROTCL_NO_STDIO` without `MICROTCL_VSNPRINTF` is an error, as `vsnprintf()` is from `stdio.h`. With `MICROTCL_NO_STDIO`, `puts` is discarded and `gets` has no input, unless `MICROTCL_OUTPUT`, `MICROTCL_INPUT`, `TCL_SetOutput()` or `TCL_SetInput()` say otherwise.
 
@@ -129,11 +133,12 @@ A standard header is only included when something from it is still needed. `stdi
 
 ## Differences from Tcl
 
-- Whole numbers are 64-bit, and wrap around rather than growing.
+- Whole numbers are C `int`s, and wrap around rather than growing. Other numbers are `float`s, rather than `double`s, so they have about 7 significant digits. A whole number too large for an `int`, like `3000000000`, is a float.
 - Strings are bytes, so `string length` counts bytes rather than characters.
 - Arrays are variables named like `name(index)`, without the `array` command.
 - `**` only takes whole exponents, and there are no other math functions, like `sqrt`.
-- There's no `{*}`, namespaces, `upvar`, `uplevel`, `switch`, `format`, `regexp`, or `dict`.
+- `format`'s `l` size is accepted, but numbers are always `int`s.
+- There's no `{*}`, namespaces, `upvar`, `uplevel`, `switch`, `regexp`, or `dict`.
 - Expression syntax errors are reported more simply.
 
 ## API
@@ -148,8 +153,7 @@ const char* TCL_GetResult(TCL* tcl);
 int TCL_GetErrorLine(TCL* tcl);
 TCL_Result TCL_SetResult(TCL* tcl, const char* text);
 TCL_Result TCL_SetResultf(TCL* tcl, const char* format, ...);
-TCL_Result TCL_SetInt(TCL* tcl, long long value);
-TCL_Result TCL_SetDouble(TCL* tcl, double value);
+TCL_Result TCL_SetInt(TCL* tcl, int value);
 TCL_Result TCL_SetFloat(TCL* tcl, float value);
 TCL_Result TCL_SetBoolean(TCL* tcl, int value);
 TCL_Result TCL_Error(TCL* tcl, const char* format, ...);
@@ -158,8 +162,7 @@ int TCL_DeleteCommand(TCL* tcl, const char* name);
 const char* TCL_GetVar(TCL* tcl, const char* name);
 TCL_Result TCL_SetVar(TCL* tcl, const char* name, const char* value);
 int TCL_UnsetVar(TCL* tcl, const char* name);
-TCL_Result TCL_GetInt(TCL* tcl, const char* text, long long* value);
-TCL_Result TCL_GetDouble(TCL* tcl, const char* text, double* value);
+TCL_Result TCL_GetInt(TCL* tcl, const char* text, int* value);
 TCL_Result TCL_GetFloat(TCL* tcl, const char* text, float* value);
 TCL_Result TCL_GetBoolean(TCL* tcl, const char* text, int* value);
 char** TCL_SplitList(TCL* tcl, const char* list, int* count);

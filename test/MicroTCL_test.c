@@ -9,6 +9,7 @@
  */
 #include <stdio.h>
 #include <stdlib.h>
+#include <limits.h>
 #include <string.h>
 
 /* The counting allocator. */
@@ -205,21 +206,41 @@ static void test_expr(TCL* tcl) {
     EVAL("expr {1.0 / 4}", "0.25");
     EVAL("expr {3 / 2.0}", "1.5");
     EVAL("expr {1.0}", "1.0");
-    EVAL("expr {0.1 + 0.2}", "0.30000000000000004");
+    EVAL("expr {0.1 + 0.2}", "0.3");
+    EVAL("expr {0.1 + 0.7}", "0.8");
     EVAL("expr {1e3}", "1000.0");
-    EVAL("expr {1e16}", "10000000000000000.0");
+    EVAL("expr {1e16}", "10000000272564224.0");
+    EVAL("expr {1e9}", "1000000000.0");
     EVAL("expr {1e17}", "1e+17");
-    EVAL("expr {123456789012345678.0}", "1.2345678901234568e+17");
+    EVAL("expr {123456789012345678.0}", "1.2345679e+17");
+    EVAL("expr {16777217.0}", "16777216.0");
+    EVAL("expr {-0.0}", "-0.0");
     EVAL("expr {0.00001}", "1e-5");
     EVAL("expr {-0.00001234}", "-1.234e-5");
-    EVAL("expr {1e300 * 1e300}", "Inf");
+    EVAL("expr {1e30 * 1e30}", "Inf");
+    EVAL("expr {1e39}", "Inf");
     EVAL("expr {2.0 ** -1}", "0.5");
     EVAL("expr {2 ** -1}", "0");
-    EVAL("expr {1e15}", "1000000000000000.0");
+    EVAL("expr {1e15}", "999999986991104.0");
     EVAL("expr {0.0001}", "0.0001");
     EVAL("expr {1.5e-7}", "1.5e-7");
     EVAL("expr {-2.5 * 2}", "-5.0");
-    EVAL("expr {1.0 / 3}", "0.3333333333333333");
+    EVAL("expr {1.0 / 3}", "0.33333334");
+
+    // Whole numbers are ints, which wrap around.
+    EVAL("expr {2147483647 + 1}", "-2147483648");
+    EVAL("set m -2147483648; expr {$m - 1}", "2147483647");
+    EVAL("expr {$m / -1}", "-2147483648");
+    EVAL("expr {-$m}", "-2147483648");
+    EVAL("expr {abs($m)}", "-2147483648");
+    EVAL("expr {65536 * 65536}", "0");
+    EVAL("expr {1 << 31}", "-2147483648");
+    EVAL("expr {1 << 32}", "0");
+    EVAL("expr {-1 >> 40}", "-1");
+    EVAL("expr {2 ** 31}", "-2147483648");
+    EVAL_ERROR("expr {int(2147483647.0)}", "integer value too large to represent");
+    EVAL("expr {2147483648 + 0}", "2147483648.0");
+    EVAL("set i 2147483647; incr i", "-2147483648");
     EVAL("expr {0x1f + 0b101 + 0o17}", "51");
     EVAL("expr {1 << 4 | 1}", "17");
     EVAL("expr {-16 >> 2}", "-4");
@@ -401,8 +422,8 @@ static void test_format(TCL* tcl) {
     EVAL("format %.2s \u00e9\u00e9\u00e9", "\u00e9\u00e9");
     EVAL("format {%+d % d %05d %.3d %-4d|} 5 5 -42 -5 3", "+5  5 -0042 -005 3   |");
     EVAL("format {%x %o %b %#x %#o %#b %#x %p} 255 8 5 255 8 5 0 1", "ff 10 101 0xff 0o10 0b101 0 0x1");
-    EVAL("format {%d %u %x %hd %hx} 4294967297 -1 -1 70000 -1", "1 4294967295 ffffffff 4464 ffff");
-    EVAL("format {%ld %lu %llx} -9223372036854775808 -5 -1", "-9223372036854775808 18446744073709551611 ffffffffffffffff");
+    EVAL("format {%d %u %x %hd %hx} -2147483648 -1 -1 70000 -1", "-2147483648 4294967295 ffffffff 4464 ffff");
+    EVAL("format {%ld %lu %llx} 2147483647 -5 -1", "2147483647 4294967291 ffffffff");
     EVAL("format {%*d|%*d|%.*s} 4 3 -4 3 2 abcdef", "   3|3   |ab");
     EVAL("format {%c%c%c} 65 233 128512", "A\u00e9\xf0\x9f\x98\x80");
     EVAL("format {%c} -1", "\xef\xbf\xbd");
@@ -441,16 +462,19 @@ static void test_variables(TCL* tcl) {
     CHECK(TCL_UnsetVar(tcl, "fromC") == 1);
     CHECK(TCL_GetVar(tcl, "fromC") == NULL);
 
-    long long number = 0;
-    double real = 0;
+    int number = 0;
     int truth = 0;
     CHECK(TCL_GetInt(tcl, " -0x10 ", &number) == TCL_OK && number == -16);
-    CHECK(TCL_GetInt(tcl, "9223372036854775807", &number) == TCL_OK && number == 9223372036854775807LL);
-    CHECK(TCL_GetInt(tcl, "9223372036854775808", &number) == TCL_ERROR);
+    CHECK(TCL_GetInt(tcl, "2147483647", &number) == TCL_OK && number == INT_MAX);
+    CHECK(TCL_GetInt(tcl, "-2147483648", &number) == TCL_OK && number == INT_MIN);
+    CHECK(TCL_GetInt(tcl, "2147483648", &number) == TCL_ERROR);
+    CHECK(TCL_GetInt(tcl, "-2147483649", &number) == TCL_ERROR);
+    CHECK(TCL_GetInt(tcl, "0xffffffff", &number) == TCL_ERROR);
     CHECK(TCL_GetInt(tcl, "1.5", &number) == TCL_ERROR);
     CHECK(strcmp(TCL_GetResult(tcl), "expected integer but got \"1.5\"") == 0);
-    CHECK(TCL_GetDouble(tcl, "2.5", &real) == TCL_OK && real == 2.5);
-    CHECK(TCL_GetDouble(tcl, "inf", &real) == TCL_ERROR);
+    float real = 0.0f;
+    CHECK(TCL_GetFloat(tcl, "2.5", &real) == TCL_OK && real == 2.5f);
+    CHECK(TCL_GetFloat(tcl, "inf", &real) == TCL_ERROR);
     CHECK(TCL_GetBoolean(tcl, "Yes", &truth) == TCL_OK && truth == 1);
     CHECK(TCL_GetBoolean(tcl, "off", &truth) == TCL_OK && truth == 0);
     CHECK(TCL_GetBoolean(tcl, "maybe", &truth) == TCL_ERROR);
@@ -512,12 +536,14 @@ static void test_commands(TCL* tcl) {
     CHECK(TCL_GetVersion() == MICROTCL_VERSION);
 
     // Typed results.
-    CHECK(TCL_SetDouble(tcl, 0.1) == TCL_OK && strcmp(TCL_GetResult(tcl), "0.1") == 0);
-    CHECK(TCL_SetDouble(tcl, 2.0) == TCL_OK && strcmp(TCL_GetResult(tcl), "2.0") == 0);
-    CHECK(TCL_SetDouble(tcl, 1e20) == TCL_OK && strcmp(TCL_GetResult(tcl), "1e+20") == 0);
+    CHECK(TCL_SetFloat(tcl, 2.0f) == TCL_OK && strcmp(TCL_GetResult(tcl), "2.0") == 0);
+    CHECK(TCL_SetFloat(tcl, 1e20f) == TCL_OK && strcmp(TCL_GetResult(tcl), "1e+20") == 0);
+    CHECK(TCL_SetFloat(tcl, 1e16f) == TCL_OK && strcmp(TCL_GetResult(tcl), "10000000272564224.0") == 0);
+    CHECK(TCL_SetFloat(tcl, 1234.5f) == TCL_OK && strcmp(TCL_GetResult(tcl), "1234.5") == 0);
+    CHECK(TCL_SetFloat(tcl, -0.00025f) == TCL_OK && strcmp(TCL_GetResult(tcl), "-0.00025") == 0);
     CHECK(TCL_SetFloat(tcl, 0.1f) == TCL_OK && strcmp(TCL_GetResult(tcl), "0.1") == 0);
     CHECK(TCL_SetFloat(tcl, 1.0f / 3.0f) == TCL_OK && strcmp(TCL_GetResult(tcl), "0.33333334") == 0);
-    CHECK(TCL_SetFloat(tcl, 3.4028235e38f) == TCL_OK && strcmp(TCL_GetResult(tcl), "3.40282347e+38") == 0);
+    CHECK(TCL_SetFloat(tcl, 3.4028235e38f) == TCL_OK && strcmp(TCL_GetResult(tcl), "3.4028235e+38") == 0);
     CHECK(TCL_SetBoolean(tcl, 5) == TCL_OK && strcmp(TCL_GetResult(tcl), "1") == 0);
     CHECK(TCL_SetBoolean(tcl, 0) == TCL_OK && strcmp(TCL_GetResult(tcl), "0") == 0);
 
