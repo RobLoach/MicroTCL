@@ -691,12 +691,17 @@ static char* MicroTCL_StrDup(const char* text, size_t length) {
 /* Strings */
 
 static int MicroTCL_StringReserve(MicroTCL_String* string, size_t extra) {
-    if (string->length + extra + 1 <= string->capacity) {
+    // Fails rather than letting a huge size wrap around and pass the check.
+    if (extra > (size_t)-1 - string->length - 1) {
+        return 0;
+    }
+    size_t needed = string->length + extra + 1;
+    if (needed <= string->capacity) {
         return 1;
     }
-    size_t capacity = (string->capacity > 0) ? string->capacity * 2 : 32;
-    while (capacity < string->length + extra + 1) {
-        capacity *= 2;
+    size_t capacity = (string->capacity > 0) ? string->capacity : 32;
+    while (capacity < needed) {
+        capacity = (capacity > (size_t)-1 / 2) ? needed : capacity * 2;
     }
     char* data = (char*)MICROTCL_REALLOC(string->data, capacity);
     if (data == NULL) {
