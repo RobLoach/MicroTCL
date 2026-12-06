@@ -27,6 +27,12 @@ foreach(test MicroTCL_test MicroTCL_test_custom MicroTCL_test_minimal tclsh_test
     add_test(NAME ${test} COMMAND ${test})
 endforeach()
 
+# MICROTCL_NO_STDIO without MICROTCL_VSNPRINTF stops the build, saying why.
+if (NOT MSVC)
+    add_test(NAME MicroTCL_test_no_stdio COMMAND ${CMAKE_C_COMPILER} -fsyntax-only ${CMAKE_CURRENT_SOURCE_DIR}/MicroTCL_test_no_stdio.c)
+    set_tests_properties(MicroTCL_test_no_stdio PROPERTIES PASS_REGULAR_EXPRESSION "MICROTCL_NO_STDIO needs MICROTCL_VSNPRINTF")
+endif()
+
 # tclsh, running a script with arguments, from stdin, and reading stdin with gets.
 if (MICROTCL_BUILD_TCLSH)
     add_test(NAME tclsh_script COMMAND tclsh ${CMAKE_CURRENT_SOURCE_DIR}/tclsh_test.tcl a b c)
