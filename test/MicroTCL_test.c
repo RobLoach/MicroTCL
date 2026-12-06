@@ -29,18 +29,6 @@ static void* test_malloc(size_t size) {
     return memory;
 }
 
-static void* test_realloc(void* memory, size_t size) {
-    if (test_fail_after >= 0 && test_allocations_made >= test_fail_after) {
-        return NULL;
-    }
-    test_allocations_made++;
-    void* grown = realloc(memory, size);
-    if (grown != NULL && memory == NULL) {
-        test_allocations++;
-    }
-    return grown;
-}
-
 static void test_free(void* memory) {
     if (memory != NULL) {
         test_allocations--;
@@ -49,7 +37,6 @@ static void test_free(void* memory) {
 }
 
 #define MICROTCL_MALLOC(size) test_malloc(size)
-#define MICROTCL_REALLOC(memory, size) test_realloc((memory), (size))
 #define MICROTCL_FREE(memory) test_free(memory)
 #define MICROTCL_IMPLEMENTATION
 #include "../MicroTCL.h"
@@ -410,6 +397,7 @@ static void test_strings(TCL* tcl) {
     EVAL("string match {[a-h]ello} hello", "1");
     EVAL("string match {*z*} hello", "0");
     EVAL("string repeat ab 3", "ababab");
+    EVAL("string repeat ab 0", "");
     EVAL_ERROR("string bogus x", "unknown or ambiguous subcommand \"bogus\": must be compare, equal, first, index, last, length, match, range, repeat, tolower, toupper, trim, trimleft, or trimright, with its arguments");
 }
 
