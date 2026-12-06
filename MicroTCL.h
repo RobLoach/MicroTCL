@@ -510,6 +510,7 @@ MICROTCL_API void* TCL_GetUserData(TCL* tcl);
  *   MICROTCL_INPUT, TCL_SetOutput() or TCL_SetInput() say otherwise. stdio.h is left out, so
  *   MICROTCL_VSNPRINTF needs defining too. Without MICROTCL_NO_STDIO, leaving it out takes
  *   defining MICROTCL_VSNPRINTF, MICROTCL_OUTPUT and MICROTCL_INPUT.
+ * - INT_MAX, INT_MIN, CHAR_BIT: From limits.h, which is only included when they aren't defined.
  * - MICROTCL_MAX_DEPTH: How deeply scripts can nest, like recursive procedures. Defaults to 1000.
  * - MICROTCL_MAX_STRING: The most bytes a string can grow to, like a variable or a result, beyond
  *   which it fails as out of memory. Defaults to INT_MAX. Lower it to stop a script from using up
@@ -600,7 +601,9 @@ MICROTCL_API void* TCL_GetUserData(TCL* tcl);
 #endif
 #endif
 
-#include <limits.h> /* INT_MAX, INT_MIN */
+#if !defined(INT_MAX) || !defined(INT_MIN) || !defined(CHAR_BIT)
+#include <limits.h> /* INT_MAX, INT_MIN, CHAR_BIT */
+#endif
 
 #ifndef MICROTCL_MAX_STRING
 #define MICROTCL_MAX_STRING INT_MAX
