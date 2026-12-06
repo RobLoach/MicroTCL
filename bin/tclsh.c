@@ -7,7 +7,8 @@
  *                            can read stdin with gets.
  *   tclsh < file.tcl         Run the script from stdin.
  *
- * Adds the exit command, which ends the shell with an optional exit code. Define TCLSH_NO_MAIN to
+ * Sets tcl_interactive to 1 in the interactive shell, and 0 otherwise, like Tcl's tclsh. Adds the
+ * exit command, which ends the shell with an optional exit code. Define TCLSH_NO_MAIN to
  * include it without its main(), like its tests do.
  */
 // isatty() is POSIX rather than C99.
@@ -286,6 +287,10 @@ int main(int argc, char* argv[]) {
     snprintf(count, sizeof(count), "%d", (argc > 2) ? argc - 2 : 0);
     TCL_SetVar(tcl, "argc", count);
 
+    // Whether someone is typing, for scripts to know whether to prompt.
+    int interactive = argc <= 1 && TCLSH_INTERACTIVE();
+    TCL_SetVar(tcl, "tcl_interactive", interactive ? "1" : "0");
+
     int result = 0;
     if (argc > 1) {
         FILE* file = fopen(argv[1], "rb");
@@ -300,7 +305,7 @@ int main(int argc, char* argv[]) {
             free(script);
         }
     }
-    else if (TCLSH_INTERACTIVE()) {
+    else if (interactive) {
         result = Interactive();
     }
     else {

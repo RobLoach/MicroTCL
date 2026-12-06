@@ -529,9 +529,10 @@ MICROTCL_API void* TCL_GetUserData(TCL* tcl);
  * - MICROTCL_OUTPUT(text, length): Where `puts` writes by default, which is stdout.
  * - MICROTCL_INPUT(buffer, size): Where `gets` reads by default, which is stdin. Like
  *   TCL_InputFunc, it reads a line, returning how many bytes it read, or 0 at the end.
- * - MICROTCL_NO_STDIO: Leave out stdio.h, so `puts` discards its output and `gets` has no input,
- *   unless MICROTCL_OUTPUT, MICROTCL_INPUT, TCL_SetOutput() or TCL_SetInput() say otherwise.
- *   MICROTCL_VSNPRINTF then needs defining too.
+ * - MICROTCL_NO_STDIO: `puts` discards its output and `gets` has no input, unless MICROTCL_OUTPUT,
+ *   MICROTCL_INPUT, TCL_SetOutput() or TCL_SetInput() say otherwise. stdio.h is left out once
+ *   MICROTCL_VSNPRINTF is defined too. Without MICROTCL_NO_STDIO, leaving it out takes defining
+ *   MICROTCL_VSNPRINTF, MICROTCL_OUTPUT and MICROTCL_INPUT.
  * - MICROTCL_MAX_DEPTH: How deeply scripts can nest, like recursive procedures. Defaults to 1000.
  *
  * To make it smaller, these leave parts out:

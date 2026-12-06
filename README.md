@@ -110,7 +110,7 @@ To make it smaller, leave parts out:
 #include "MicroTCL.h"
 ```
 
-A standard header is only included when something from it is still needed. Define `MICROTCL_NO_STDIO` to leave out `stdio.h`, which discards `puts` and gives `gets` no input, unless `MICROTCL_OUTPUT`, `MICROTCL_INPUT`, `TCL_SetOutput()` or `TCL_SetInput()` say otherwise, and also define `MICROTCL_VSNPRINTF`.
+A standard header is only included when something from it is still needed. `stdio.h` is left out when nothing needs it, which takes defining `MICROTCL_VSNPRINTF`, along with either `MICROTCL_NO_STDIO`, or both `MICROTCL_OUTPUT` and `MICROTCL_INPUT`. With `MICROTCL_NO_STDIO`, `puts` is discarded and `gets` has no input, unless `MICROTCL_OUTPUT`, `MICROTCL_INPUT`, `TCL_SetOutput()` or `TCL_SetInput()` say otherwise.
 
 ## Commands
 

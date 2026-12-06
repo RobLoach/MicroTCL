@@ -41,7 +41,7 @@ if (MICROTCL_BUILD_TCLSH)
     )
     add_test(NAME tclsh_gets COMMAND sh -c "printf 'one\\ntwo\\r\\nthree' | $<TARGET_FILE:tclsh> ${CMAKE_CURRENT_SOURCE_DIR}/tclsh_gets.tcl")
     set_tests_properties(tclsh_gets PROPERTIES
-        PASS_REGULAR_EXPRESSION "^> one\n> two\n> three\ndone\n$"
+        PASS_REGULAR_EXPRESSION "^interactive: 0\n> one\n> two\n> three\ndone\n$"
     )
 endif()
 
