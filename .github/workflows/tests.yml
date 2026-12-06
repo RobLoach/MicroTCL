@@ -1,0 +1,54 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=${{ matrix.compiler }}
+
+      - name: Build
+        run: cmake --build build --config Release
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure -C Release
+
+  sanitizers:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # AddressSanitizer and UndefinedBehaviorSanitizer, with the out of memory checks and leak detection.
+      - name: Test
+        working-directory: test
+        run: |
+          gcc -std=c99 -g -O0 -fsanitize=address,undefined,float-cast-overflow,float-divide-by-zero -fno-sanitize-recover=all \
+            -Wall -Wextra -Wpedantic -Werror -Wconversion -Wsign-conversion -o MicroTCL_test_sanitize MicroTCL_test.c
+          ASAN_OPTIONS=detect_leaks=1 ./MicroTCL_test_sanitize
+
+  cpp:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # MicroTCL.h also compiles as C++.
+      - name: Test
+        working-directory: test
+        run: |
+          g++ -std=c++11 -Wall -Wextra -Werror -x c++ -o MicroTCL_test_cpp MicroTCL_test.c
+          ./MicroTCL_test_cpp

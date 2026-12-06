@@ -1,0 +1,51 @@
+# Doxyfile for MicroTCL
+
+PROJECT_NAME           = "MicroTCL"
+PROJECT_BRIEF          = "Single-header Tcl subset for C99"
+PROJECT_NUMBER         = 0.1.0
+OUTPUT_DIRECTORY       = docs
+INPUT                  = MicroTCL.h README.md
+USE_MDFILE_AS_MAINPAGE = README.md
+RECURSIVE              = NO
+
+# Build
+EXTRACT_ALL            = YES
+EXTRACT_STATIC         = NO
+HIDE_UNDOC_MEMBERS     = YES
+HIDE_SCOPE_NAMES       = YES
+SORT_MEMBER_DOCS       = NO
+INTERNAL_DOCS          = NO
+JAVADOC_AUTOBRIEF      = YES
+
+# Warnings
+QUIET                  = NO
+WARN_IF_UNDOCUMENTED   = YES
+
+# Output
+DOXYFILE_ENCODING      = UTF-8
+GENERATE_HTML          = YES
+HTML_OUTPUT            = html
+GENERATE_TREEVIEW      = YES
+DISABLE_INDEX          = NO
+FULL_SIDEBAR           = NO
+GENERATE_LATEX         = NO
+GENERATE_MAN           = NO
+
+# Source
+SOURCE_BROWSER         = NO
+VERBATIM_HEADERS       = NO
+STRIP_CODE_COMMENTS    = YES
+
+# Preprocessor
+ENABLE_PREPROCESSING   = YES
+MACRO_EXPANSION        = YES
+PREDEFINED             = __DOXYGEN
+
+OPTIMIZE_OUTPUT_FOR_C  = YES
+TYPEDEF_HIDES_STRUCT   = YES
+
+# Only the public API, without the implementation's internals or graphs.
+EXCLUDE_SYMBOLS        = MicroTCL_* MICROTCL_IMPLEMENTATION_ONCE
+HAVE_DOT               = NO
+CLASS_GRAPH            = NO
+INCLUDE_GRAPH          = NO
