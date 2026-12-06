@@ -92,6 +92,21 @@ static void test_output(TCL* tcl, const char* text, size_t length, void* userdat
     }
 }
 
+/* Gives gets the lines of a string, at most size bytes of a line at a time. */
+static size_t test_input(TCL* tcl, char* buffer, size_t size, void* userdata) {
+    (void)tcl;
+    const char** text = (const char**)userdata;
+    size_t length = 0;
+    while (length < size && (*text)[length] != '\0') {
+        if ((*text)[length++] == '\n') {
+            break;
+        }
+    }
+    memcpy(buffer, *text, length);
+    *text += length;
+    return length;
+}
+
 static int deleted = 0;
 
 static void test_delete(void* userdata) {
@@ -465,6 +480,26 @@ static void test_commands(TCL* tcl) {
     CHECK(strcmp(output, "hello\na b!\n") == 0);
     TCL_SetOutput(tcl, NULL, NULL);
     EVAL("puts silent", "");
+
+    // gets, through the input function, with a line longer than one read.
+    char input[700] = "hello\nwindows\r\n\n";
+    size_t start = strlen(input);
+    memset(input + start, 'x', 600);
+    memcpy(input + start + 600, "\nlast", 6);
+    const char* cursor = input;
+    TCL_SetInput(tcl, test_input, &cursor);
+    EVAL("gets stdin", "hello");
+    EVAL("list [gets stdin line] $line", "7 windows");
+    EVAL("list [gets stdin line] $line", "0 {}");
+    EVAL("string length [gets stdin]", "600");
+    EVAL("list [gets stdin line] $line", "4 last");
+    EVAL("list [gets stdin line] $line", "-1 {}");
+    EVAL("gets stdin", "");
+    TCL_SetInput(tcl, NULL, NULL);
+    EVAL("gets stdin", "");
+    EVAL_ERROR("gets", "wrong # args: should be \"gets channel ?varName?\"");
+    EVAL_ERROR("gets nope", "can not find channel named \"nope\"");
+    EVAL_ERROR("gets stdout", "channel \"stdout\" wasn't opened for reading");
 
     int data = 7;
     TCL_SetUserData(tcl, &data);

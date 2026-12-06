@@ -3,10 +3,12 @@
  *
  * Usage:
  *   tclsh                    Read commands interactively, printing each result.
- *   tclsh file.tcl ?arg ...? Run a script, with argv0, argv and argc set like Tcl's tclsh.
+ *   tclsh file.tcl ?arg ...? Run a script, with argv0, argv and argc set like Tcl's tclsh. It
+ *                            can read stdin with gets.
  *   tclsh < file.tcl         Run the script from stdin.
  *
- * Adds the exit command, which ends the shell with an optional exit code. Define TCLSH_NO_MAIN to
+ * Sets tcl_interactive to 1 in the interactive shell, and 0 otherwise, like Tcl's tclsh. Adds the
+ * exit command, which ends the shell with an optional exit code. Define TCLSH_NO_MAIN to
  * include it without its main(), like its tests do.
  */
 // isatty() is POSIX rather than C99.
@@ -213,9 +215,8 @@ static int RunScript(const char* name, const char* script) {
     return 0;
 }
 
-/* Reads commands a line at a time, until each is complete, printing their results. */
+/* Reads commands a line at a time with gets, until each is complete, printing their results. */
 static int Interactive(void) {
-    char line[4096];
     size_t length = 0;
     size_t capacity = 4096;
     char* command = (char*)malloc(capacity);
@@ -226,20 +227,28 @@ static int Interactive(void) {
     for (;;) {
         fputs((length == 0) ? "% " : "> ", stdout);
         fflush(stdout);
-        if (fgets(line, sizeof(line), stdin) == NULL) {
+        // gets gives -1 at the end of the input, and the line is put back with its newline.
+        if (TCL_Eval(tcl, "gets stdin tclsh_line") != TCL_OK || strcmp(TCL_GetResult(tcl), "-1") == 0) {
+            break;
+        }
+        const char* line = TCL_GetVar(tcl, "tclsh_line");
+        if (line == NULL) {
             break;
         }
         size_t lineLength = strlen(line);
-        if (length + lineLength + 1 > capacity) {
-            capacity = (length + lineLength + 1) * 2;
+        if (length + lineLength + 2 > capacity) {
+            capacity = (length + lineLength + 2) * 2;
             char* grown = (char*)realloc(command, capacity);
             if (grown == NULL) {
                 break;
             }
             command = grown;
         }
-        memcpy(command + length, line, lineLength + 1);
+        memcpy(command + length, line, lineLength);
         length += lineLength;
+        command[length++] = '\n';
+        command[length] = '\0';
+        TCL_UnsetVar(tcl, "tclsh_line");
         if (!IsComplete(command)) {
             continue;
         }
@@ -278,6 +287,10 @@ int main(int argc, char* argv[]) {
     snprintf(count, sizeof(count), "%d", (argc > 2) ? argc - 2 : 0);
     TCL_SetVar(tcl, "argc", count);
 
+    // Whether someone is typing, for scripts to know whether to prompt.
+    int interactive = argc <= 1 && TCLSH_INTERACTIVE();
+    TCL_SetVar(tcl, "tcl_interactive", interactive ? "1" : "0");
+
     int result = 0;
     if (argc > 1) {
         FILE* file = fopen(argv[1], "rb");
@@ -292,7 +305,7 @@ int main(int argc, char* argv[]) {
             free(script);
         }
     }
-    else if (TCLSH_INTERACTIVE()) {
+    else if (interactive) {
         result = Interactive();
     }
     else {

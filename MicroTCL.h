@@ -175,6 +175,19 @@ typedef void (*TCL_DeleteFunc)(void* userdata);
 typedef void (*TCL_OutputFunc)(TCL* tcl, const char* text, size_t length, void* userdata);
 
 /**
+ * Where `gets` reads its input, a line at a time, like fgets().
+ *
+ * \param tcl the interpreter running `gets`.
+ * \param buffer where to read to, which doesn't need to be NUL-terminated.
+ * \param size the most bytes to read.
+ * \param userdata the pointer given to TCL_SetInput().
+ * \returns how many bytes were read, ending with a newline when the line fits, or 0 at the end
+ *          of the input. Longer lines are read with more calls.
+ * \see TCL_SetInput()
+ */
+typedef size_t (*TCL_InputFunc)(TCL* tcl, char* buffer, size_t size, void* userdata);
+
+/**
  * Get the version of MicroTCL that is linked against.
  *
  * \returns the version number, as MICROTCL_VERSIONNUM(major, minor, micro).
@@ -466,6 +479,15 @@ MICROTCL_API void TCL_Free(void* memory);
 MICROTCL_API void TCL_SetOutput(TCL* tcl, TCL_OutputFunc func, void* userdata);
 
 /**
+ * Set where `gets` reads its input. Defaults to MICROTCL_INPUT.
+ *
+ * \param tcl the interpreter.
+ * \param func the function to read with, or NULL for no input, as if it had ended.
+ * \param userdata a pointer handed to the function.
+ */
+MICROTCL_API void TCL_SetInput(TCL* tcl, TCL_InputFunc func, void* userdata);
+
+/**
  * Set a pointer for the application's own use.
  *
  * \param tcl the interpreter.
@@ -505,7 +527,12 @@ MICROTCL_API void* TCL_GetUserData(TCL* tcl);
  * - MICROTCL_VSNPRINTF: Formatting, from stdio.h.
  * - MICROTCL_STRTOD: Parsing floating-point numbers, from stdlib.h.
  * - MICROTCL_OUTPUT(text, length): Where `puts` writes by default, which is stdout.
- *   Define MICROTCL_NO_STDIO to discard it instead, along with defining MICROTCL_VSNPRINTF.
+ * - MICROTCL_INPUT(buffer, size): Where `gets` reads by default, which is stdin. Like
+ *   TCL_InputFunc, it reads a line, returning how many bytes it read, or 0 at the end.
+ * - MICROTCL_NO_STDIO: `puts` discards its output and `gets` has no input, unless MICROTCL_OUTPUT,
+ *   MICROTCL_INPUT, TCL_SetOutput() or TCL_SetInput() say otherwise. stdio.h is left out, so
+ *   MICROTCL_VSNPRINTF needs defining too. Without MICROTCL_NO_STDIO, leaving it out takes
+ *   defining MICROTCL_VSNPRINTF, MICROTCL_OUTPUT and MICROTCL_INPUT.
  * - MICROTCL_MAX_DEPTH: How deeply scripts can nest, like recursive procedures. Defaults to 1000.
  *
  * To make it smaller, these leave parts out:
@@ -567,7 +594,10 @@ MICROTCL_API void* TCL_GetUserData(TCL* tcl);
 #define MICROTCL_STRLEN(text) strlen(text)
 #endif
 
-#if !defined(MICROTCL_VSNPRINTF) || (!defined(MICROTCL_OUTPUT) && !defined(MICROTCL_NO_STDIO))
+#if defined(MICROTCL_NO_STDIO) && !defined(MICROTCL_VSNPRINTF)
+#error "MICROTCL_NO_STDIO needs MICROTCL_VSNPRINTF, as vsnprintf() is from stdio.h"
+#endif
+#if !defined(MICROTCL_VSNPRINTF) || (!defined(MICROTCL_NO_STDIO) && (!defined(MICROTCL_OUTPUT) || !defined(MICROTCL_INPUT)))
 #include <stdio.h>
 #endif
 #ifndef MICROTCL_VSNPRINTF
@@ -578,6 +608,14 @@ MICROTCL_API void* TCL_GetUserData(TCL* tcl);
 #define MICROTCL_OUTPUT(text, length) ((void)(text), (void)(length))
 #else
 #define MICROTCL_OUTPUT(text, length) fwrite((text), 1, (length), stdout)
+#endif
+#endif
+#ifndef MICROTCL_INPUT
+#ifdef MICROTCL_NO_STDIO
+#define MICROTCL_INPUT(buffer, size) ((void)(buffer), (void)(size), (size_t)0)
+#else
+#define MICROTCL_INPUT(buffer, size) MicroTCL_ReadStdin((buffer), (size))
+#define MICROTCL_STDIN
 #endif
 #endif
 
@@ -637,6 +675,8 @@ struct TCL {
     int errorLine;
     TCL_OutputFunc output;
     void* outputUserData;
+    TCL_InputFunc input;
+    void* inputUserData;
     void* userdata;
 };
 
@@ -896,6 +936,29 @@ static void MicroTCL_DefaultOutput(TCL* tcl, const char* text, size_t length, vo
     (void)tcl;
     (void)userdata;
     MICROTCL_OUTPUT(text, length);
+}
+
+MICROTCL_API void TCL_SetInput(TCL* tcl, TCL_InputFunc func, void* userdata) {
+    if (tcl != NULL) {
+        tcl->input = func;
+        tcl->inputUserData = userdata;
+    }
+}
+
+#ifdef MICROTCL_STDIN
+/* Reads a line from stdin, or as much of it as fits. */
+static size_t MicroTCL_ReadStdin(char* buffer, size_t size) {
+    if (size < 2 || fgets(buffer, (int)size, stdin) == NULL) {
+        return 0;
+    }
+    return MICROTCL_STRLEN(buffer);
+}
+#endif
+
+static size_t MicroTCL_DefaultInput(TCL* tcl, char* buffer, size_t size, void* userdata) {
+    (void)tcl;
+    (void)userdata;
+    return MICROTCL_INPUT(buffer, size);
 }
 
 /* Variables */
@@ -3885,6 +3948,59 @@ static TCL_Result MicroTCL_CmdFormat(TCL* tcl, int argc, const char* argv[], voi
 
 #endif
 
+static TCL_Result MicroTCL_CmdGets(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    if (argc != 2 && argc != 3) {
+        return MicroTCL_WrongArgs(tcl, "gets channel ?varName?");
+    }
+    // Only stdin, which is read through TCL_SetInput().
+    if (MicroTCL_StrEqual(argv[1], "stdout") || MicroTCL_StrEqual(argv[1], "stderr")) {
+        return TCL_Error(tcl, "channel \"%s\" wasn't opened for reading", argv[1]);
+    }
+    if (!MicroTCL_StrEqual(argv[1], "stdin")) {
+        return TCL_Error(tcl, "can not find channel named \"%s\"", argv[1]);
+    }
+
+    // A line can take more than one read, until it ends with a newline, or the input ends.
+    MicroTCL_String line = {NULL, 0, 0};
+    char buffer[256];
+    int ended = 1;
+    for (;;) {
+        size_t length = (tcl->input != NULL) ? tcl->input(tcl, buffer, sizeof(buffer), tcl->inputUserData) : 0;
+        if (length == 0) {
+            break;
+        }
+        ended = 0;
+        length = (length > sizeof(buffer)) ? sizeof(buffer) : length;
+        int newline = buffer[length - 1] == '\n';
+        if (!MicroTCL_StringAppend(&line, buffer, length - (size_t)newline)) {
+            MicroTCL_StringFree(&line);
+            return MicroTCL_OutOfMemory(tcl);
+        }
+        if (newline) {
+            // Windows line endings, too.
+            if (line.length > 0 && line.data[line.length - 1] == '\r') {
+                line.data[--line.length] = '\0';
+            }
+            break;
+        }
+    }
+
+    // With a variable, the line goes in it, and the result is its length, or -1 at the end.
+    TCL_Result result = TCL_OK;
+    if (argc == 3) {
+        result = TCL_SetVar(tcl, argv[2], MicroTCL_StringText(&line));
+        if (result == TCL_OK) {
+            result = TCL_SetInt(tcl, ended ? -1 : (long long)line.length);
+        }
+    }
+    else {
+        result = MicroTCL_SetResultLength(tcl, MicroTCL_StringText(&line), line.length);
+    }
+    MicroTCL_StringFree(&line);
+    return result;
+}
+
 #ifndef MICROTCL_NO_LISTS
 /* Commands: Lists */
 
@@ -4270,6 +4386,8 @@ MICROTCL_API TCL* TCL_Init(void) {
     tcl->errorLine = 0;
     tcl->output = MicroTCL_DefaultOutput;
     tcl->outputUserData = NULL;
+    tcl->input = MicroTCL_DefaultInput;
+    tcl->inputUserData = NULL;
     tcl->userdata = NULL;
 
     static const struct {
@@ -4291,6 +4409,7 @@ MICROTCL_API TCL* TCL_Init(void) {
 #ifndef MICROTCL_NO_FORMAT
         {"format", MicroTCL_CmdFormat},
 #endif
+        {"gets", MicroTCL_CmdGets},
         {"global", MicroTCL_CmdGlobal},
         {"if", MicroTCL_CmdIf},
         {"incr", MicroTCL_CmdIncr},

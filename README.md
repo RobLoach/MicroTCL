@@ -73,7 +73,7 @@ Hello, total 14!
 
 ## tclsh
 
-[bin/tclsh.c](bin/tclsh.c) is a shell for MicroTCL, like Tcl's. Run it alone for an interactive shell, or give it a script, which gets `argv0`, `argv` and `argc` like Tcl's, and an `exit` command.
+[bin/tclsh.c](bin/tclsh.c) is a shell for MicroTCL, like Tcl's. Run it alone for an interactive shell, which reads each line with `gets`, or give it a script, which gets `argv0`, `argv` and `argc` like Tcl's, and an `exit` command. Scripts can read stdin with `gets stdin`.
 
 ```bash
 ./build/tclsh
@@ -94,6 +94,7 @@ Define any of these before the implementation to use your own:
 #define MICROTCL_VSNPRINTF(buffer, size, format, args) my_vsnprintf(buffer, size, format, args)
 #define MICROTCL_STRTOD(text, end) my_strtod(text, end)
 #define MICROTCL_OUTPUT(text, length) my_write(text, length) // Where puts writes
+#define MICROTCL_INPUT(buffer, size) my_read_line(buffer, size) // Where gets reads, returning the length
 #define MICROTCL_IMPLEMENTATION
 #include "MicroTCL.h"
 ```
@@ -109,7 +110,7 @@ To make it smaller, leave parts out:
 #include "MicroTCL.h"
 ```
 
-A standard header is only included when something from it is still needed. Define `MICROTCL_NO_STDIO` to leave out `stdio.h`, which discards `puts` unless `MICROTCL_OUTPUT` or `TCL_SetOutput()` says otherwise, and also define `MICROTCL_VSNPRINTF`.
+A standard header is only included when something from it is still needed. `stdio.h` is left out when nothing needs it, which takes defining `MICROTCL_VSNPRINTF`, along with either `MICROTCL_NO_STDIO`, or both `MICROTCL_OUTPUT` and `MICROTCL_INPUT`. Defining `MICROTCL_NO_STDIO` without `MICROTCL_VSNPRINTF` is an error, as `vsnprintf()` is from `stdio.h`. With `MICROTCL_NO_STDIO`, `puts` is discarded and `gets` has no input, unless `MICROTCL_OUTPUT`, `MICROTCL_INPUT`, `TCL_SetOutput()` or `TCL_SetInput()` say otherwise.
 
 ## Commands
 
@@ -124,6 +125,7 @@ A standard header is only included when something from it is still needed. Defin
 | `string` | `compare`, `equal`, `first`, `index`, `last`, `length`, `match`, `range`, `repeat`, `tolower`, `toupper`, `trim`, `trimleft`, `trimright` |
 | `format` | Formatting like `sprintf()`, with `%d %i %u %o %x %X %b %c %s %f %e %E %g %G %a %A %p`, flags, widths, precisions and `%n$` positions |
 | `puts` | Output, through `TCL_SetOutput()` |
+| `gets stdin ?varName?` | A line of input, through `TCL_SetInput()` |
 
 ## Differences from Tcl
 
@@ -164,6 +166,7 @@ char** TCL_SplitList(TCL* tcl, const char* list, int* count);
 char* TCL_Merge(int count, const char* const* items);
 void TCL_Free(void* memory);
 void TCL_SetOutput(TCL* tcl, TCL_OutputFunc func, void* userdata);
+void TCL_SetInput(TCL* tcl, TCL_InputFunc func, void* userdata);
 void TCL_SetUserData(TCL* tcl, void* userdata);
 void* TCL_GetUserData(TCL* tcl);
 ```

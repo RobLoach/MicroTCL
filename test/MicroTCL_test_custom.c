@@ -1,8 +1,8 @@
 /*
  * MicroTCL_test_custom.c - MicroTCL with every C standard library function it uses replaced.
  *
- * Memory comes from a fixed pool, there's no stdio.h, and puts is discarded with
- * MICROTCL_NO_STDIO. Checks that none of the standard headers are needed.
+ * Memory comes from a fixed pool, there's no stdio.h, and with MICROTCL_NO_STDIO, puts is
+ * discarded and gets has no input. Checks that none of the standard headers are needed.
  */
 #include <stdarg.h>
 #include <stddef.h>
@@ -145,6 +145,7 @@ int main(void) {
     int passed = tcl != 0;
     passed = passed && expect(tcl, "proc sq {n} {expr {$n * $n}}; sq 12", "144");
     passed = passed && expect(tcl, "puts {discarded}; set l {}; foreach x {1 2 3} {lappend l [sq $x]}; set l", "1 4 9");
+    passed = passed && expect(tcl, "list [gets stdin line] $line", "-1 {}");
     passed = passed && expect(tcl, "string length [string repeat ab 3]", "6");
     passed = passed && TCL_Eval(tcl, "nope") == TCL_ERROR && custom_memcmp(TCL_GetResult(tcl), "invalid command name \"nope\"", 28) == 0;
     TCL_Quit(tcl);
