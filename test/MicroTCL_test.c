@@ -145,6 +145,13 @@ static void test_parsing(TCL* tcl) {
     EVAL_ERROR("set", "wrong # args: should be \"set varName ?newValue?\"");
 }
 
+/* Evaluates its argument as another script, like a command that runs a file. */
+static TCL_Result test_run(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)argc;
+    (void)userdata;
+    return TCL_Eval(tcl, argv[1]);
+}
+
 static void test_error_line(TCL* tcl) {
     CHECK(TCL_Eval(tcl, "set a 1\nset b 2\nnope\nset c 3") == TCL_ERROR);
     CHECK(TCL_GetErrorLine(tcl) == 3);
@@ -158,6 +165,15 @@ static void test_error_line(TCL* tcl) {
     CHECK(TCL_GetErrorLine(tcl) == 2);
     CHECK(TCL_Eval(tcl, "if 1 {\n  set a 1\n  nope\n}") == TCL_ERROR);
     CHECK(TCL_GetErrorLine(tcl) == 1);
+
+    // An error in a script that a command evaluates keeps its line from that script.
+    CHECK(TCL_CreateCommand(tcl, "run", test_run, NULL, NULL));
+    CHECK(TCL_Eval(tcl, "set a 1\nrun {set b 2\nset c 3\nnope}") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 3);
+    CHECK(TCL_Eval(tcl, "set a 1\nrun {set b 2}\nnope") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 3);
+    CHECK(TCL_Eval(tcl, "run {return 5}\nset after 1") == TCL_OK);
+    CHECK(TCL_DeleteCommand(tcl, "run"));
 }
 
 static void test_expr(TCL* tcl) {

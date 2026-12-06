@@ -239,6 +239,9 @@ MICROTCL_API const char* TCL_GetResult(TCL* tcl);
 /**
  * Get the line, within the script given to TCL_Eval(), of the command that failed.
  *
+ * When a command evaluates another script with TCL_Eval(), like a command that loads and runs a
+ * file, an error within that script keeps its line from that script.
+ *
  * \param tcl the interpreter.
  * \returns the line number, starting at 1, or 0 if there was no error.
  */
@@ -1420,15 +1423,14 @@ MICROTCL_API TCL_Result TCL_Eval(TCL* tcl, const char* script) {
         return TCL_ERROR;
     }
 
-    // Only the outermost evaluation tracks the line, so nested ones keep it.
+    // Each evaluation tracks the line in its own script. When a command evaluates another script,
+    // like a source command, an error in it keeps its line from that script.
     const char* outerScript = tcl->script;
-    if (tcl->depth == 0) {
-        tcl->script = script;
-        tcl->errorLine = 0;
-    }
+    tcl->script = script;
+    tcl->errorLine = 0;
     TCL_Result result = MicroTCL_EvalScript(tcl, script, 0, NULL);
+    tcl->script = outerScript;
     if (tcl->depth == 0) {
-        tcl->script = outerScript;
         if (result == TCL_RETURN) {
             result = TCL_OK;
         }
