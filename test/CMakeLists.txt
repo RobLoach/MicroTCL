@@ -27,7 +27,7 @@ foreach(test MicroTCL_test MicroTCL_test_custom MicroTCL_test_minimal tclsh_test
     add_test(NAME ${test} COMMAND ${test})
 endforeach()
 
-# tclsh, running a script with arguments, and from stdin.
+# tclsh, running a script with arguments, from stdin, and reading stdin with gets.
 if (MICROTCL_BUILD_TCLSH)
     add_test(NAME tclsh_script COMMAND tclsh ${CMAKE_CURRENT_SOURCE_DIR}/tclsh_test.tcl a b c)
     set_tests_properties(tclsh_script PROPERTIES
@@ -38,6 +38,10 @@ if (MICROTCL_BUILD_TCLSH)
     add_test(NAME tclsh_stdin COMMAND sh -c "printf 'set x 5\\nproc f {} {\\n  return 7\\n}\\nputs [f]\\nnope\\n' | $<TARGET_FILE:tclsh>")
     set_tests_properties(tclsh_stdin PROPERTIES
         PASS_REGULAR_EXPRESSION "^7\nstdin:6: invalid command name \"nope\"\n$"
+    )
+    add_test(NAME tclsh_gets COMMAND sh -c "printf 'one\\ntwo\\r\\nthree' | $<TARGET_FILE:tclsh> ${CMAKE_CURRENT_SOURCE_DIR}/tclsh_gets.tcl")
+    set_tests_properties(tclsh_gets PROPERTIES
+        PASS_REGULAR_EXPRESSION "^> one\n> two\n> three\ndone\n$"
     )
 endif()
 

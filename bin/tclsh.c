@@ -3,7 +3,8 @@
  *
  * Usage:
  *   tclsh                    Read commands interactively, printing each result.
- *   tclsh file.tcl ?arg ...? Run a script, with argv0, argv and argc set like Tcl's tclsh.
+ *   tclsh file.tcl ?arg ...? Run a script, with argv0, argv and argc set like Tcl's tclsh. It
+ *                            can read stdin with gets.
  *   tclsh < file.tcl         Run the script from stdin.
  *
  * Adds the exit command, which ends the shell with an optional exit code. Define TCLSH_NO_MAIN to
@@ -213,9 +214,8 @@ static int RunScript(const char* name, const char* script) {
     return 0;
 }
 
-/* Reads commands a line at a time, until each is complete, printing their results. */
+/* Reads commands a line at a time with gets, until each is complete, printing their results. */
 static int Interactive(void) {
-    char line[4096];
     size_t length = 0;
     size_t capacity = 4096;
     char* command = (char*)malloc(capacity);
@@ -226,20 +226,28 @@ static int Interactive(void) {
     for (;;) {
         fputs((length == 0) ? "% " : "> ", stdout);
         fflush(stdout);
-        if (fgets(line, sizeof(line), stdin) == NULL) {
+        // gets gives -1 at the end of the input, and the line is put back with its newline.
+        if (TCL_Eval(tcl, "gets stdin tclsh_line") != TCL_OK || strcmp(TCL_GetResult(tcl), "-1") == 0) {
+            break;
+        }
+        const char* line = TCL_GetVar(tcl, "tclsh_line");
+        if (line == NULL) {
             break;
         }
         size_t lineLength = strlen(line);
-        if (length + lineLength + 1 > capacity) {
-            capacity = (length + lineLength + 1) * 2;
+        if (length + lineLength + 2 > capacity) {
+            capacity = (length + lineLength + 2) * 2;
             char* grown = (char*)realloc(command, capacity);
             if (grown == NULL) {
                 break;
             }
             command = grown;
         }
-        memcpy(command + length, line, lineLength + 1);
+        memcpy(command + length, line, lineLength);
         length += lineLength;
+        command[length++] = '\n';
+        command[length] = '\0';
+        TCL_UnsetVar(tcl, "tclsh_line");
         if (!IsComplete(command)) {
             continue;
         }
