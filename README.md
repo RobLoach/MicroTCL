@@ -93,6 +93,7 @@ Define any of these before the implementation to use your own:
 #define MICROTCL_STRLEN(text) my_strlen(text)
 #define MICROTCL_VSNPRINTF(buffer, size, format, args) my_vsnprintf(buffer, size, format, args)
 #define MICROTCL_STRTOF(text, end) my_strtof(text, end)
+#define MICROTCL_FTOA(value, buffer, size) my_ftoa(value, buffer, size) // Writes a float, rather than vsnprintf's %e
 #define MICROTCL_OUTPUT(text, length) my_write(text, length) // Where puts writes
 #define MICROTCL_INPUT(buffer, size) my_read_line(buffer, size) // Where gets reads, returning the length
 #define MICROTCL_MAX_STRING 4096 // The most bytes a string can grow to, which defaults to INT_MAX
@@ -111,6 +112,8 @@ To make it smaller, leave parts out:
 #define MICROTCL_IMPLEMENTATION
 #include "MicroTCL.h"
 ```
+
+Floats are written with `MICROTCL_VSNPRINTF`'s `%e` by default, which some small C libraries leave out, like newlib-nano without `-u _printf_float`. Define `MICROTCL_FTOA` to write them yourself, as text that `MICROTCL_STRTOF` reads back the same. MicroTCL adds `.0` to whole numbers, like Tcl. The `format` command's `%f`, `%e` and `%g` still use `MICROTCL_VSNPRINTF`.
 
 `MICROTCL_MAX_STRING` stops a script from using up the memory, like with `string repeat` or an `append` in a loop. A string that would grow past it fails as out of memory.
 

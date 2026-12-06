@@ -503,6 +503,11 @@ MICROTCL_API void* TCL_GetUserData(TCL* tcl);
  * - MICROTCL_MEMCPY, MICROTCL_MEMCMP, MICROTCL_STRLEN: From string.h.
  * - MICROTCL_VSNPRINTF: Formatting, from stdio.h.
  * - MICROTCL_STRTOF: Parsing floating-point numbers, from stdlib.h.
+ * - MICROTCL_FTOA(value, buffer, size): Writing a float, which isn't NaN or infinite, as text that
+ *   MICROTCL_STRTOF reads back the same, like "0.1" or "1e+20". MicroTCL adds ".0" to whole numbers,
+ *   like Tcl. By default, it's written the shortest way that reads back the same, with
+ *   MICROTCL_VSNPRINTF's %e, which some small C libraries, like newlib-nano, leave out unless asked.
+ *   The `format` command's %f, %e and %g still use MICROTCL_VSNPRINTF.
  * - MICROTCL_OUTPUT(text, length): Where `puts` writes by default, which is stdout.
  * - MICROTCL_INPUT(buffer, size): Where `gets` reads by default, which is stdin. Like
  *   TCL_InputFunc, it reads a line, returning how many bytes it read, or 0 at the end.
@@ -1704,11 +1709,14 @@ static int MicroTCL_Format(char* buffer, size_t size, const char* format, ...) {
     return length;
 }
 
-#ifndef MICROTCL_NO_FLOAT
+#if !defined(MICROTCL_NO_FLOAT) && !defined(MICROTCL_FTOA)
 /* Whether the text reads back as the float. */
 static int MicroTCL_ReadsBack(const char* text, float value) {
     return MICROTCL_STRTOF(text, NULL) == value;
 }
+#endif
+
+#ifndef MICROTCL_NO_FLOAT
 
 /*
  * Formats a float the shortest way that reads back the same, like Tcl: in fixed notation with
@@ -1724,6 +1732,20 @@ static void MicroTCL_FormatFloat(float value, char* buffer, size_t size) {
         return;
     }
 
+#ifdef MICROTCL_FTOA
+    MICROTCL_FTOA(value, buffer, size);
+
+    // Like Tcl, it always looks like a float, with a . or an exponent, like 3.0 rather than 3.
+    size_t written = 0;
+    for (; buffer[written] != '\0'; written++) {
+        if (buffer[written] == '.' || buffer[written] == 'e' || buffer[written] == 'E') {
+            return;
+        }
+    }
+    if (written + 3 <= size) {
+        MICROTCL_MEMCPY(buffer + written, ".0", 3);
+    }
+#else
     // The fewest significant digits that read back the same.
     int digits = 9;
     for (int precision = 1; precision <= 9; precision++) {
@@ -1795,6 +1817,7 @@ static void MicroTCL_FormatFloat(float value, char* buffer, size_t size) {
     }
     fixed[length] = '\0';
     MicroTCL_Format(buffer, size, "%s", fixed);
+#endif
 }
 
 MICROTCL_API TCL_Result TCL_SetFloat(TCL* tcl, float value) {
