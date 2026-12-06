@@ -457,20 +457,6 @@ static void test_commands(TCL* tcl) {
     CHECK(TCL_GetFloat(tcl, "1e39", &single) == TCL_ERROR);
     CHECK(strcmp(TCL_GetResult(tcl), "floating-point value \"1e39\" too large for a float") == 0);
     CHECK(TCL_GetFloat(tcl, "abc", &single) == TCL_ERROR);
-
-    // Completeness, for a shell.
-    CHECK(TCL_IsComplete("set x 1"));
-    CHECK(TCL_IsComplete(""));
-    CHECK(TCL_IsComplete("proc f {} {\n  return 1\n}"));
-    CHECK(!TCL_IsComplete("proc f {} {\n  return 1"));
-    CHECK(!TCL_IsComplete("set x [list a"));
-    CHECK(!TCL_IsComplete("set x \"abc"));
-    CHECK(!TCL_IsComplete("set x \"a[list b\""));
-    CHECK(!TCL_IsComplete("set x 1 \\"));
-    CHECK(TCL_IsComplete("set x {a\\}b}"));
-    CHECK(TCL_IsComplete("# a comment {"));
-    CHECK(!TCL_IsComplete("# a comment \\"));
-    CHECK(TCL_IsComplete("set x \"[list {a b}]\""));
 }
 
 /* Runs everything, which is also run while memory runs out at each point. */

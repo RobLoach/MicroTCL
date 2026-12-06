@@ -98,6 +98,16 @@ Define any of these before the implementation to use your own:
 #include "MicroTCL.h"
 ```
 
+To make it smaller, leave parts out:
+
+```c
+#define MICROTCL_NO_FLOAT  // Whole numbers only, without needing strtod()
+#define MICROTCL_NO_STRING // No string command
+#define MICROTCL_NO_LISTS  // No list commands, like lindex and split
+#define MICROTCL_IMPLEMENTATION
+#include "MicroTCL.h"
+```
+
 A standard header is only included when something from it is still needed. Define `MICROTCL_NO_STDIO` to leave out `stdio.h`, which discards `puts` unless `MICROTCL_OUTPUT` or `TCL_SetOutput()` says otherwise, and also define `MICROTCL_VSNPRINTF`.
 
 ## Commands
@@ -130,7 +140,6 @@ TCL* TCL_Init(void);
 void TCL_Quit(TCL* tcl);
 TCL_Result TCL_Eval(TCL* tcl, const char* script);
 TCL_Result TCL_EvalExpr(TCL* tcl, const char* expression);
-int TCL_IsComplete(const char* script);
 const char* TCL_GetResult(TCL* tcl);
 int TCL_GetErrorLine(TCL* tcl);
 TCL_Result TCL_SetResult(TCL* tcl, const char* text);

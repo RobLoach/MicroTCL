@@ -6,7 +6,8 @@
  *   tclsh file.tcl ?arg ...? Run a script, with argv0, argv and argc set like Tcl's tclsh.
  *   tclsh < file.tcl         Run the script from stdin.
  *
- * Adds the exit command, which ends the shell with an optional exit code.
+ * Adds the exit command, which ends the shell with an optional exit code. Define TCLSH_NO_MAIN to
+ * include it without its main(), like its tests do.
  */
 // isatty() is POSIX rather than C99.
 #if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
@@ -30,6 +31,136 @@
 #define MICROTCL_IMPLEMENTATION
 #include "../MicroTCL.h"
 
+/* Completeness, which follows Tcl's parsing rules without evaluating anything. */
+
+static int ScanScript(const char** text, int nested);
+
+static int IsSpace(char c) {
+    return c == ' ' || c == '\t' || c == '\r' || c == '\v' || c == '\f';
+}
+
+static int IsWordEnd(char c, int nested) {
+    return c == '\0' || IsSpace(c) || c == '\n' || c == ';' || (nested && c == ']');
+}
+
+/* Skips a word, returning 0 if the script ends before the word does. */
+static int ScanWord(const char** text, int nested) {
+    const char* p = *text;
+    if (*p == '{') {
+        int depth = 1;
+        for (p++; depth > 0; p++) {
+            if (*p == '\0') {
+                return 0;
+            }
+            if (*p == '\\') {
+                if (*++p == '\0') {
+                    return 0;
+                }
+            }
+            else if (*p == '{') {
+                depth++;
+            }
+            else if (*p == '}') {
+                depth--;
+            }
+        }
+        *text = p;
+        return 1;
+    }
+
+    int quoted = *p == '"';
+    if (quoted) {
+        p++;
+    }
+    for (;;) {
+        if (quoted ? *p == '"' : IsWordEnd(*p, nested)) {
+            break;
+        }
+        if (*p == '\0') {
+            return 0;
+        }
+        if (*p == '\\') {
+            if (*++p == '\0') {
+                return 0;
+            }
+            p++;
+        }
+        else if (*p == '[') {
+            p++;
+            if (!ScanScript(&p, 1)) {
+                return 0;
+            }
+        }
+        else {
+            p++;
+        }
+    }
+    *text = quoted ? p + 1 : p;
+    return 1;
+}
+
+/* Skips the commands of a script, or of a [command substitution] up to its ]. */
+static int ScanScript(const char** text, int nested) {
+    const char* p = *text;
+    for (;;) {
+        while (IsSpace(*p) || *p == '\n' || *p == ';') {
+            p++;
+        }
+        if (*p == '\\') {
+            if (p[1] == '\0') {
+                return 0;
+            }
+            if (p[1] == '\n') {
+                p += 2;
+                continue;
+            }
+        }
+        if (*p == '\0') {
+            return !nested;
+        }
+        if (nested && *p == ']') {
+            *text = p + 1;
+            return 1;
+        }
+        if (*p == '#') {
+            while (*p != '\0' && *p != '\n') {
+                if (*p == '\\' && *++p == '\0') {
+                    return 0;
+                }
+                p++;
+            }
+            continue;
+        }
+        for (;;) {
+            while (IsSpace(*p)) {
+                p++;
+            }
+            if (*p == '\\' && p[1] == '\n') {
+                p += 2;
+                continue;
+            }
+            if (*p == '\\' && p[1] == '\0') {
+                return 0;
+            }
+            if (*p == '\0' || *p == '\n' || *p == ';' || (nested && *p == ']')) {
+                break;
+            }
+            if (!ScanWord(&p, nested)) {
+                return 0;
+            }
+        }
+    }
+}
+
+/*
+ * Whether a script is complete, with its braces, brackets and quotes closed, and not ending with a
+ * backslash, so the shell knows when to stop reading lines.
+ */
+static int IsComplete(const char* script) {
+    return ScanScript(&script, 0);
+}
+
+#ifndef TCLSH_NO_MAIN
 static TCL* tcl = NULL;
 
 /* exit ?returnCode? */
@@ -109,7 +240,7 @@ static int Interactive(void) {
         }
         memcpy(command + length, line, lineLength + 1);
         length += lineLength;
-        if (!TCL_IsComplete(command)) {
+        if (!IsComplete(command)) {
             continue;
         }
 
@@ -173,3 +304,4 @@ int main(int argc, char* argv[]) {
     TCL_Quit(tcl);
     return result;
 }
+#endif // TCLSH_NO_MAIN

@@ -1,0 +1,75 @@
+/*
+ * MicroTCL_test_minimal.c - MicroTCL with MICROTCL_NO_FLOAT, MICROTCL_NO_STRING and MICROTCL_NO_LISTS.
+ *
+ * Checks that the core still works, and that what's left out is gone. Without floats, strtod()
+ * isn't needed, so MICROTCL_STRTOD isn't defined, and stdlib.h comes only from malloc() and free().
+ */
+#include <stdio.h>
+#include <string.h>
+
+#define MICROTCL_NO_FLOAT
+#define MICROTCL_NO_STRING
+#define MICROTCL_NO_LISTS
+#define MICROTCL_IMPLEMENTATION
+#include "../MicroTCL.h"
+
+#ifdef MICROTCL_STRTOD
+#error "MICROTCL_STRTOD shouldn't be needed with MICROTCL_NO_FLOAT"
+#endif
+
+static int tests = 0;
+static int failures = 0;
+
+static void check(TCL* tcl, const char* script, TCL_Result code, const char* expected, int line) {
+    tests++;
+    TCL_Result result = TCL_Eval(tcl, script);
+    if (result != code || strcmp(TCL_GetResult(tcl), expected) != 0) {
+        failures++;
+        printf("%s:%d: %s\n    got %d \"%s\"\n    expected %d \"%s\"\n", __FILE__, line, script, result, TCL_GetResult(tcl), code, expected);
+    }
+}
+
+#define EVAL(script, expected) check(tcl, (script), TCL_OK, (expected), __LINE__)
+#define EVAL_ERROR(script, expected) check(tcl, (script), TCL_ERROR, (expected), __LINE__)
+
+int main(void) {
+    TCL* tcl = TCL_Init();
+    TCL_SetOutput(tcl, NULL, NULL);
+
+    // The core still works.
+    EVAL("proc fact {n} {if {$n <= 1} {return 1}; expr {$n * [fact [expr {$n - 1}]]}}; fact 10", "3628800");
+    EVAL("set s 0; foreach x {1 2 3} {incr s $x}; set s", "6");
+    EVAL("expr {7 / 2 + -7 % 3 + abs(-4) + min(5, 2) + max(1, 9) + round(3) + int(4)}", "27");
+    EVAL("expr {\"abc\" < \"abd\" && 3 == 3}", "1");
+    EVAL("catch {error oops} message; set message", "oops");
+
+    // Whole numbers only.
+    EVAL_ERROR("set f 1.5; expr {$f + 1}", "cannot use non-numeric string \"1.5\" as left operand of \"+\"");
+    EVAL_ERROR("expr {1.5 + 1}", "invalid number in expression \"1.5 + 1\"");
+    EVAL_ERROR("expr {double(1)}", "invalid command name \"tcl::mathfunc::double\"");
+    EVAL("expr {\"1.5\" eq \"1.5\"}", "1");
+    long long number = 0;
+    int truth = 0;
+    tests++;
+    failures += (TCL_GetInt(tcl, "42", &number) == TCL_OK && number == 42) ? 0 : 1;
+    tests++;
+    failures += (TCL_GetBoolean(tcl, "yes", &truth) == TCL_OK && truth == 1) ? 0 : 1;
+    tests++;
+    failures += (TCL_GetBoolean(tcl, "0.5", &truth) == TCL_ERROR) ? 0 : 1;
+
+    // No string or list commands.
+    EVAL_ERROR("string length abc", "invalid command name \"string\"");
+    EVAL_ERROR("llength {a b}", "invalid command name \"llength\"");
+    EVAL_ERROR("list a b", "invalid command name \"list\"");
+
+    // The list functions in the API stay.
+    const char* items[] = {"a", "b c"};
+    char* list = TCL_Merge(2, items);
+    tests++;
+    failures += (list != NULL && strcmp(list, "a {b c}") == 0) ? 0 : 1;
+    TCL_Free(list);
+
+    TCL_Quit(tcl);
+    printf("MicroTCL minimal: %d of %d checks passed\n", tests - failures, tests);
+    return (failures == 0) ? 0 : 1;
+}
