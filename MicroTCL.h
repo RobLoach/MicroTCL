@@ -620,8 +620,9 @@ MICROTCL_API void TCL_SetCommandLimit(TCL* tcl, int limit);
 
 /**
  * Set how deeply scripts can nest, like a procedure that calls itself, beyond which it fails with
- * "too many nested evaluations (infinite loop?)". Each level uses some of the C stack, so a small
- * stack needs a small limit.
+ * "too many nested evaluations (infinite loop?)". (Parentheses) in expressions, and $name(index)
+ * in a variable's index, count too. Each level uses some of the C stack, so a small stack needs a
+ * small limit.
  *
  * @param tcl the interpreter.
  * @param limit the most levels, or 0 for the default, which is MICROTCL_MAX_DEPTH.
@@ -803,8 +804,9 @@ MICROTCL_API void* TCL_GetUserData(TCL* tcl);
 #ifndef MICROTCL_MAX_DEPTH
 /**
  * How deeply scripts can nest, like a procedure that calls itself, beyond which it fails with
- * "too many nested evaluations (infinite loop?)". Define it before the implementation to change
- * it. Each level uses some of the C stack, so a small stack needs a small limit.
+ * "too many nested evaluations (infinite loop?)". (Parentheses) in expressions, and $name(index)
+ * in a variable's index, count too. Define it before the implementation to change it. Each level
+ * uses some of the C stack, so a small stack needs a small limit.
  *
  * This is the default for each interpreter, which TCL_SetDepthLimit() changes.
  *
@@ -1389,6 +1391,18 @@ MICROTCL_API int TCL_DeleteCommand(TCL* tcl, const char* name) {
 static TCL_Result MicroTCL_EvalScript(TCL* tcl, const char* script, int nested, const char** next);
 static const char* MicroTCL_SkipBracket(const char* p);
 
+/*
+ * Nests one level deeper, like a script, (parentheses) in an expression, or a $name(index) in a
+ * variable's index, failing beyond TCL_SetDepthLimit(). Each level uses some of the C stack.
+ */
+static TCL_Result MicroTCL_Nest(TCL* tcl) {
+    if (tcl->depth >= tcl->depthLimit) {
+        return TCL_Error(tcl, "too many nested evaluations (infinite loop?)");
+    }
+    tcl->depth++;
+    return TCL_OK;
+}
+
 /* Evaluates a [command substitution] at text, which starts with the [, appending its result. */
 static TCL_Result MicroTCL_SubstCommand(TCL* tcl, const char** text, MicroTCL_String* out) {
     // Like Tcl, a missing ] is found before anything in the brackets runs.
@@ -1507,7 +1521,11 @@ static TCL_Result MicroTCL_SubstVar(TCL* tcl, const char** text, MicroTCL_String
             while (*p != '\0' && *p != ')') {
                 TCL_Result result = TCL_OK;
                 if (*p == '$') {
-                    result = MicroTCL_SubstVar(tcl, &p, &name);
+                    result = MicroTCL_Nest(tcl);
+                    if (result == TCL_OK) {
+                        result = MicroTCL_SubstVar(tcl, &p, &name);
+                        tcl->depth--;
+                    }
                 }
                 else if (*p == '[') {
                     result = MicroTCL_SubstCommand(tcl, &p, &name);
@@ -1722,14 +1740,14 @@ static TCL_Result MicroTCL_Invoke(TCL* tcl, int argc, char** argv) {
  * its ], and next is set to just after it.
  */
 static TCL_Result MicroTCL_EvalScript(TCL* tcl, const char* script, int nested, const char** next) {
-    if (tcl->depth >= tcl->depthLimit) {
-        return TCL_Error(tcl, "too many nested evaluations (infinite loop?)");
+    if (MicroTCL_Nest(tcl) != TCL_OK) {
+        return TCL_ERROR;
     }
     // Counted as a command, so that a loop with nothing in it is stopped.
     if (MicroTCL_CountCommand(tcl) != TCL_OK) {
+        tcl->depth--;
         return TCL_ERROR;
     }
-    tcl->depth++;
 
     // A [command substitution] is part of the text being parsed, but another script isn't.
     const char* outerText = tcl->text;
@@ -2558,6 +2576,15 @@ static int MicroTCL_ExprFail(MicroTCL_Expr* expr, const char* format, ...) {
     return 0;
 }
 
+/* Nests one level deeper in the expression, like (parentheses), failing beyond TCL_SetDepthLimit(). */
+static int MicroTCL_ExprNest(MicroTCL_Expr* expr) {
+    if (MicroTCL_Nest(expr->tcl) != TCL_OK) {
+        expr->code = TCL_ERROR;
+        return 0;
+    }
+    return 1;
+}
+
 static int MicroTCL_ExprSyntax(MicroTCL_Expr* expr) {
     return MicroTCL_ExprFail(expr, "syntax error in expression \"%s\"", expr->text);
 }
@@ -3002,7 +3029,13 @@ static int MicroTCL_ExprPower(MicroTCL_Expr* expr, MicroTCL_Value* out) {
         return 1;
     }
     MicroTCL_Value exponent;
-    if (!MicroTCL_ExprPower(expr, &exponent)) {
+    if (!MicroTCL_ExprNest(expr)) {
+        MicroTCL_ValueFree(out);
+        return 0;
+    }
+    int parsed = MicroTCL_ExprPower(expr, &exponent);
+    expr->tcl->depth--;
+    if (!parsed) {
         MicroTCL_ValueFree(out);
         return 0;
     }
@@ -3073,7 +3106,12 @@ static int MicroTCL_ExprUnary(MicroTCL_Expr* expr, MicroTCL_Value* out) {
     }
     expr->p++;
     MicroTCL_Value value;
-    if (!MicroTCL_ExprUnary(expr, &value)) {
+    if (!MicroTCL_ExprNest(expr)) {
+        return 0;
+    }
+    int parsed = MicroTCL_ExprUnary(expr, &value);
+    expr->tcl->depth--;
+    if (!parsed) {
         return 0;
     }
     int ok = 1;
@@ -3292,35 +3330,41 @@ static const char* const MicroTCL_ExprLevels[][5] = {
     {"|", NULL, NULL, NULL, NULL},
 };
 
+/*
+ * The binary operators at level and those that bind tighter, by precedence climbing: the right
+ * side of an operator only takes operators that bind tighter, which keeps them left associative.
+ * A lone operand is read without going through each level, which saves the C stack.
+ */
 static int MicroTCL_ExprLevel(MicroTCL_Expr* expr, int level, MicroTCL_Value* out) {
-    if (level < 0) {
-        return MicroTCL_ExprPower(expr, out);
-    }
-    if (!MicroTCL_ExprLevel(expr, level - 1, out)) {
+    if (!MicroTCL_ExprPower(expr, out)) {
         return 0;
     }
     for (;;) {
         const char* op = NULL;
-        for (int i = 0; i < 5 && MicroTCL_ExprLevels[level][i] != NULL; i++) {
-            const char* candidate = MicroTCL_ExprLevels[level][i];
-            // Don't take the first character of a longer operator, like & of &&, or * of **.
-            if ((MicroTCL_StrEqual(candidate, "&") && MicroTCL_ExprPeek(expr, "&&")) ||
-                (MicroTCL_StrEqual(candidate, "|") && MicroTCL_ExprPeek(expr, "||")) ||
-                (MicroTCL_StrEqual(candidate, "*") && MicroTCL_ExprPeek(expr, "**")) ||
-                (MicroTCL_StrEqual(candidate, "<") && MicroTCL_ExprPeek(expr, "<<")) ||
-                (MicroTCL_StrEqual(candidate, ">") && MicroTCL_ExprPeek(expr, ">>"))) {
-                continue;
-            }
-            if (MicroTCL_ExprMatch(expr, candidate)) {
-                op = candidate;
-                break;
+        int opLevel = 0;
+        for (int l = 0; l <= level && op == NULL; l++) {
+            for (int i = 0; i < 5 && MicroTCL_ExprLevels[l][i] != NULL; i++) {
+                const char* candidate = MicroTCL_ExprLevels[l][i];
+                // Don't take the first character of a longer operator, like & of &&, or * of **.
+                if ((MicroTCL_StrEqual(candidate, "&") && MicroTCL_ExprPeek(expr, "&&")) ||
+                    (MicroTCL_StrEqual(candidate, "|") && MicroTCL_ExprPeek(expr, "||")) ||
+                    (MicroTCL_StrEqual(candidate, "*") && MicroTCL_ExprPeek(expr, "**")) ||
+                    (MicroTCL_StrEqual(candidate, "<") && MicroTCL_ExprPeek(expr, "<<")) ||
+                    (MicroTCL_StrEqual(candidate, ">") && MicroTCL_ExprPeek(expr, ">>"))) {
+                    continue;
+                }
+                if (MicroTCL_ExprMatch(expr, candidate)) {
+                    op = candidate;
+                    opLevel = l;
+                    break;
+                }
             }
         }
         if (op == NULL) {
             return 1;
         }
         MicroTCL_Value right;
-        if (!MicroTCL_ExprLevel(expr, level - 1, &right)) {
+        if (!MicroTCL_ExprLevel(expr, opLevel - 1, &right)) {
             MicroTCL_ValueFree(out);
             return 0;
         }
@@ -3368,7 +3412,8 @@ static int MicroTCL_ExprLogical(MicroTCL_Expr* expr, int isOr, MicroTCL_Value* o
     return 1;
 }
 
-static int MicroTCL_ExprTernary(MicroTCL_Expr* expr, MicroTCL_Value* out) {
+/* cond ? yes : no, without the depth check that MicroTCL_ExprTernary() adds. */
+static int MicroTCL_ExprChoice(MicroTCL_Expr* expr, MicroTCL_Value* out) {
     if (!MicroTCL_ExprLogical(expr, 1, out)) {
         return 0;
     }
@@ -3413,6 +3458,16 @@ static int MicroTCL_ExprTernary(MicroTCL_Expr* expr, MicroTCL_Value* out) {
     return 1;
 }
 
+/* An expression within another, like in (parentheses), ?: or a function's arguments, which counts as a level of nesting. */
+static int MicroTCL_ExprTernary(MicroTCL_Expr* expr, MicroTCL_Value* out) {
+    if (!MicroTCL_ExprNest(expr)) {
+        return 0;
+    }
+    int ok = MicroTCL_ExprChoice(expr, out);
+    expr->tcl->depth--;
+    return ok;
+}
+
 static TCL_Result MicroTCL_EvalExpr(TCL* tcl, const char* expression);
 
 MICROTCL_API TCL_Result TCL_EvalExpr(TCL* tcl, const char* expression) {
@@ -3444,7 +3499,9 @@ static TCL_Result MicroTCL_EvalExpr(TCL* tcl, const char* expression) {
     if (*expr.p == '\0') {
         return TCL_Error(tcl, "empty expression\nin expression \"%s\"", expression);
     }
-    if (!MicroTCL_ExprTernary(&expr, &value)) {
+    // The whole expression isn't a level of nesting, so that a procedure calling itself in an
+    // expression, like expr {$n * [fact ...]}, can go as deep as one that doesn't.
+    if (!MicroTCL_ExprChoice(&expr, &value)) {
         return (expr.code != TCL_OK) ? expr.code : TCL_ERROR;
     }
     MicroTCL_ExprSpace(&expr);
