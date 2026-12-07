@@ -462,6 +462,13 @@ static void test_variables(TCL* tcl) {
 
     // The C API.
     CHECK(TCL_SetVar(tcl, "fromC", "42") == TCL_OK);
+
+    // A value can be set from part of itself, and a short value reuses the memory of a longer one.
+    CHECK(TCL_SetVar(tcl, "self", "abcdef") == TCL_OK && TCL_SetVar(tcl, "self", TCL_GetVar(tcl, "self") + 2) == TCL_OK);
+    CHECK(strcmp(TCL_GetVar(tcl, "self"), "cdef") == 0);
+    CHECK(TCL_SetVar(tcl, "self", TCL_GetVar(tcl, "self")) == TCL_OK && strcmp(TCL_GetVar(tcl, "self"), "cdef") == 0);
+    CHECK(TCL_SetVar(tcl, "self", "x") == TCL_OK && strcmp(TCL_GetVar(tcl, "self"), "x") == 0);
+    CHECK(TCL_UnsetVar(tcl, "self"));
     EVAL("expr {$fromC + 1}", "43");
     CHECK(strcmp(TCL_GetVar(tcl, "fromC"), "42") == 0);
     CHECK(TCL_UnsetVar(tcl, "fromC") == 1);
@@ -636,6 +643,10 @@ static void test_commands(TCL* tcl) {
     TCL_SetStringLimit(tcl, 64);
     EVAL("set s {}; for {set i 0} {$i < 64} {incr i} {append s x}; string length $s", "64");
     EVAL_ERROR("append s x", "out of memory");
+    EVAL_ERROR("lappend s x", "out of memory");
+    EVAL_ERROR("append new [string repeat x 40] [string repeat x 40]", "out of memory");
+    EVAL("string length $s; info exists new", "0");
+    EVAL("string length $s", "64");
     EVAL("string equal $s $s", "1");
     EVAL_ERROR("string equal $s ${s}x", "out of memory");
     EVAL_ERROR("set t {}; while {1} {append t abcdefgh}", "out of memory");

@@ -831,7 +831,7 @@ typedef struct MicroTCL_String {
 /* A variable. A variable made by `global` links to the global variable of the same name. */
 typedef struct MicroTCL_Var {
     char* name;
-    char* value; /* NULL when the variable doesn't exist yet, like a global not yet set. */
+    MicroTCL_String value; /* Grows in place, like with append. Its data is NULL when the variable doesn't exist yet, like a global not yet set. */
     struct MicroTCL_Var* link;
     struct MicroTCL_Var* next;
 } MicroTCL_Var;
@@ -1247,7 +1247,7 @@ static MicroTCL_Var* MicroTCL_LookupVar(TCL* tcl, const char* name, size_t lengt
             MICROTCL_FREE(var);
             return NULL;
         }
-        var->value = NULL;
+        var->value = MicroTCL_StringNew(NULL);
         var->link = NULL;
         var->next = tcl->frame->vars;
         tcl->frame->vars = var;
@@ -1263,7 +1263,7 @@ static void MicroTCL_FreeVars(MicroTCL_Frame* frame) {
     while (var != NULL) {
         MicroTCL_Var* next = var->next;
         MICROTCL_FREE(var->name);
-        MICROTCL_FREE(var->value);
+        MicroTCL_StringFree(&var->value);
         MICROTCL_FREE(var);
         var = next;
     }
@@ -1275,7 +1275,7 @@ MICROTCL_API const char* TCL_GetVar(TCL* tcl, const char* name) {
         return NULL;
     }
     MicroTCL_Var* var = MicroTCL_LookupVar(tcl, name, MICROTCL_STRLEN(name), 0);
-    return (var != NULL) ? var->value : NULL;
+    return (var != NULL) ? var->value.data : NULL;
 }
 
 MICROTCL_API TCL_Result TCL_SetVar(TCL* tcl, const char* name, const char* value) {
@@ -1286,12 +1286,30 @@ MICROTCL_API TCL_Result TCL_SetVar(TCL* tcl, const char* name, const char* value
     if (var == NULL) {
         return MicroTCL_OutOfMemory(tcl);
     }
-    char* copy = MicroTCL_StrDup(value != NULL ? value : "", value != NULL ? MICROTCL_STRLEN(value) : 0);
+    if (value == NULL) {
+        value = "";
+    }
+    size_t length = MICROTCL_STRLEN(value);
+
+    // The value's memory is reused when it fits without wasting much of it, like for incr.
+    // Otherwise it's replaced by just enough for the new value. It's copied forwards, which is
+    // safe even when the new value is part of the old one, like TCL_SetVar(tcl, "x", TCL_GetVar(tcl, "x") + 1).
+    size_t capacity = var->value.capacity;
+    if (var->value.data != NULL && length < capacity && (capacity <= 64 || length >= capacity / 4)) {
+        for (size_t i = 0; i <= length; i++) {
+            var->value.data[i] = value[i];
+        }
+        var->value.length = length;
+        return TCL_OK;
+    }
+    char* copy = MicroTCL_StrDup(value, length);
     if (copy == NULL) {
         return MicroTCL_OutOfMemory(tcl);
     }
-    MICROTCL_FREE(var->value);
-    var->value = copy;
+    MicroTCL_StringFree(&var->value);
+    var->value.data = copy;
+    var->value.length = length;
+    var->value.capacity = length + 1;
     return TCL_OK;
 }
 
@@ -1313,16 +1331,15 @@ MICROTCL_API int TCL_UnsetVar(TCL* tcl, const char* name) {
     while (target->link != NULL) {
         target = target->link;
     }
-    int existed = target->value != NULL;
+    int existed = target->value.data != NULL;
     if (var->link != NULL || tcl->frame == &tcl->global) {
         // A global variable keeps its place, as procedures that used `global` may link to it.
-        MICROTCL_FREE(target->value);
-        target->value = NULL;
+        MicroTCL_StringFree(&target->value);
         return existed;
     }
     *link = var->next;
     MICROTCL_FREE(var->name);
-    MICROTCL_FREE(var->value);
+    MicroTCL_StringFree(&var->value);
     MICROTCL_FREE(var);
     return existed;
 }
@@ -1552,14 +1569,14 @@ static TCL_Result MicroTCL_SubstVar(TCL* tcl, const char** text, MicroTCL_String
     }
 
     MicroTCL_Var* var = MicroTCL_LookupVar(tcl, name, length, 0);
-    if (var == NULL || var->value == NULL) {
+    if (var == NULL || var->value.data == NULL) {
         TCL_Error(tcl, "can't read \"%.*s\": no such variable", (int)length, name);
         MicroTCL_StringFree(&element);
         return TCL_ERROR;
     }
     MicroTCL_StringFree(&element);
     *text = p;
-    return MicroTCL_StringAppendText(out, var->value) ? TCL_OK : MicroTCL_OutOfMemory(tcl);
+    return MicroTCL_StringAppend(out, var->value.data, var->value.length) ? TCL_OK : MicroTCL_OutOfMemory(tcl);
 }
 
 /* Whether the character ends a word or command. */
@@ -3701,23 +3718,43 @@ static TCL_Result MicroTCL_CmdIncr(TCL* tcl, int argc, const char* argv[], void*
     return TCL_SetResult(tcl, buffer);
 }
 
+/*
+ * Appends the values to the variable named by argv[1], creating it when it doesn't exist, as
+ * append does, or as list elements, as lappend does. It grows in place, rather than being copied
+ * each time, and is left as it was when it doesn't fit.
+ */
+static TCL_Result MicroTCL_AppendVar(TCL* tcl, int argc, const char* argv[], int list) {
+    MicroTCL_Var* var = MicroTCL_LookupVar(tcl, argv[1], MICROTCL_STRLEN(argv[1]), 1);
+    if (var == NULL) {
+        return MicroTCL_OutOfMemory(tcl);
+    }
+    MicroTCL_String* value = &var->value;
+    int existed = value->data != NULL;
+    size_t length = value->length;
+    value->limit = tcl->stringLimit;
+    int ok = MicroTCL_StringReserve(value, 0);
+    for (int i = 2; i < argc && ok; i++) {
+        ok = list ? MicroTCL_ListAppend(value, argv[i]) : MicroTCL_StringAppendText(value, argv[i]);
+    }
+    if (!ok) {
+        if (existed) {
+            value->length = length;
+            value->data[length] = '\0';
+        }
+        else {
+            MicroTCL_StringFree(value);
+        }
+        return MicroTCL_OutOfMemory(tcl);
+    }
+    return TCL_SetResult(tcl, value->data);
+}
+
 static TCL_Result MicroTCL_CmdAppend(TCL* tcl, int argc, const char* argv[], void* userdata) {
     (void)userdata;
     if (argc < 2) {
         return TCL_WrongArgs(tcl, "append varName ?value ...?");
     }
-    MicroTCL_String value = MicroTCL_StringNew(tcl);
-    const char* current = TCL_GetVar(tcl, argv[1]);
-    int ok = MicroTCL_StringAppendText(&value, current != NULL ? current : "");
-    for (int i = 2; i < argc && ok; i++) {
-        ok = MicroTCL_StringAppendText(&value, argv[i]);
-    }
-    TCL_Result result = ok ? TCL_SetVar(tcl, argv[1], MicroTCL_StringText(&value)) : MicroTCL_OutOfMemory(tcl);
-    if (result == TCL_OK) {
-        result = TCL_SetResult(tcl, MicroTCL_StringText(&value));
-    }
-    MicroTCL_StringFree(&value);
-    return result;
+    return MicroTCL_AppendVar(tcl, argc, argv, 0);
 }
 
 static TCL_Result MicroTCL_CmdGlobal(TCL* tcl, int argc, const char* argv[], void* userdata) {
@@ -4585,18 +4622,7 @@ static TCL_Result MicroTCL_CmdLappend(TCL* tcl, int argc, const char* argv[], vo
     if (argc < 2) {
         return TCL_WrongArgs(tcl, "lappend varName ?value ...?");
     }
-    MicroTCL_String list = MicroTCL_StringNew(tcl);
-    const char* current = TCL_GetVar(tcl, argv[1]);
-    int ok = MicroTCL_StringAppendText(&list, current != NULL ? current : "");
-    for (int i = 2; i < argc && ok; i++) {
-        ok = MicroTCL_ListAppend(&list, argv[i]);
-    }
-    TCL_Result result = ok ? TCL_SetVar(tcl, argv[1], MicroTCL_StringText(&list)) : MicroTCL_OutOfMemory(tcl);
-    if (result == TCL_OK) {
-        result = TCL_SetResult(tcl, MicroTCL_StringText(&list));
-    }
-    MicroTCL_StringFree(&list);
-    return result;
+    return MicroTCL_AppendVar(tcl, argc, argv, 1);
 }
 
 static TCL_Result MicroTCL_CmdConcat(TCL* tcl, int argc, const char* argv[], void* userdata) {
