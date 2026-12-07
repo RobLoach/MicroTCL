@@ -669,6 +669,9 @@ MICROTCL_API void* TCL_GetUserData(TCL* tcl);
  * @endcode
  *
  * - MICROTCL_MALLOC, MICROTCL_FREE: Memory, from stdlib.h.
+ * - MICROTCL_REALLOC(pointer, size): Growing memory, from stdlib.h, which can grow it in place.
+ *   It's used by default only when MICROTCL_MALLOC and MICROTCL_FREE aren't defined. Without it,
+ *   memory grows by moving to a new block, which needs both blocks at once.
  * - MICROTCL_MEMCPY, MICROTCL_MEMCMP, MICROTCL_STRLEN: From string.h.
  * - MICROTCL_VSNPRINTF: Formatting, from stdio.h.
  * - MICROTCL_STRTOF: Parsing floating-point numbers, from stdlib.h.
@@ -727,6 +730,10 @@ MICROTCL_API void* TCL_GetUserData(TCL* tcl);
 
 #if !defined(MICROTCL_MALLOC) || !defined(MICROTCL_FREE) || (!defined(MICROTCL_STRTOF) && !defined(MICROTCL_NO_FLOAT))
 #include <stdlib.h>
+#endif
+#if !defined(MICROTCL_REALLOC) && !defined(MICROTCL_MALLOC) && !defined(MICROTCL_FREE)
+/* Only with the standard malloc() and free(), as realloc() can't grow memory from others. */
+#define MICROTCL_REALLOC(pointer, size) realloc((pointer), (size))
 #endif
 #ifndef MICROTCL_MALLOC
 #define MICROTCL_MALLOC(size) malloc(size)
@@ -939,10 +946,19 @@ static char* MicroTCL_StrDup(const char* text, size_t length) {
 /* Memory */
 
 /*
- * Moves memory to a new, larger block, copying the bytes in use. A new string block starts as ""
- * for an empty string.
+ * Grows memory to a larger block, keeping the bytes in use. A new string block starts as "" for an
+ * empty string. With MICROTCL_REALLOC, it can grow in place, without needing both blocks at once.
+ * Otherwise it moves to a new block, copying the bytes in use.
  */
 static void* MicroTCL_Realloc(void* memory, size_t used, size_t size) {
+#ifdef MICROTCL_REALLOC
+    (void)used;
+    char* grown = (char*)MICROTCL_REALLOC(memory, size);
+    if (grown != NULL && memory == NULL) {
+        grown[0] = '\0';
+    }
+    return grown;
+#else
     char* grown = (char*)MICROTCL_MALLOC(size);
     if (grown == NULL) {
         return NULL;
@@ -953,6 +969,7 @@ static void* MicroTCL_Realloc(void* memory, size_t used, size_t size) {
     }
     MICROTCL_FREE(memory);
     return grown;
+#endif
 }
 
 /* Strings */

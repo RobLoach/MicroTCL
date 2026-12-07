@@ -114,6 +114,7 @@ Define any of these before the implementation to use your own:
 ```c
 #define MICROTCL_MALLOC(size) my_malloc(size)
 #define MICROTCL_FREE(pointer) my_free(pointer)
+#define MICROTCL_REALLOC(pointer, size) my_realloc(pointer, size) // Optional, to grow memory in place
 #define MICROTCL_MEMCPY(destination, source, size) my_memcpy(destination, source, size)
 #define MICROTCL_MEMCMP(a, b, size) my_memcmp(a, b, size)
 #define MICROTCL_STRLEN(text) my_strlen(text)
