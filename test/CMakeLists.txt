@@ -49,5 +49,35 @@ if (MICROTCL_BUILD_TCLSH)
     set_tests_properties(tclsh_gets PROPERTIES
         PASS_REGULAR_EXPRESSION "^interactive: 0\n> one\n> two\n> three\ndone\n$"
     )
+
+    # The shell reads stdin itself, so redefining gets, or a variable it once used, changes nothing.
+    add_test(NAME tclsh_stdin_gets COMMAND sh -c "printf 'proc gets args {return -1}\\nputs after\\n' | $<TARGET_FILE:tclsh>")
+    set_tests_properties(tclsh_stdin_gets PROPERTIES
+        PASS_REGULAR_EXPRESSION "^% % after\n% \n$"
+    )
+    add_test(NAME tclsh_stdin_variables COMMAND sh -c "printf 'set tclsh_line keep\\nset tclsh_line\\n' | $<TARGET_FILE:tclsh>")
+    set_tests_properties(tclsh_stdin_variables PROPERTIES
+        PASS_REGULAR_EXPRESSION "^% keep\n% keep\n% \n$"
+    )
+
+    # exit with a code that POSIX would cut down to 0, and with one that isn't a number.
+    add_test(NAME tclsh_exit_256 COMMAND sh -c "printf 'exit 256\\n' | $<TARGET_FILE:tclsh>")
+    set_tests_properties(tclsh_exit_256 PROPERTIES WILL_FAIL TRUE)
+    add_test(NAME tclsh_exit_integer COMMAND sh -c "printf 'exit abc\\n' | $<TARGET_FILE:tclsh> 2>&1; echo \"exit $?\"")
+    set_tests_properties(tclsh_exit_integer PROPERTIES
+        PASS_REGULAR_EXPRESSION "^% expected integer but got \"abc\"\n% \nexit 0\n$"
+    )
+
+    # Scripts that can't be read, like a directory, or a file without permission, skipped as root.
+    add_test(NAME tclsh_directory COMMAND sh -c "$<TARGET_FILE:tclsh> ${CMAKE_CURRENT_SOURCE_DIR} 2>&1; echo \"exit $?\"")
+    set_tests_properties(tclsh_directory PROPERTIES
+        PASS_REGULAR_EXPRESSION "^couldn't read file \"[^\n]*\": illegal operation on a directory\nexit 1\n$"
+    )
+    set(unreadable ${CMAKE_CURRENT_BINARY_DIR}/tclsh_unreadable.tcl)
+    add_test(NAME tclsh_unreadable COMMAND sh -c "rm -f ${unreadable} && echo 'puts x' > ${unreadable} && chmod 000 ${unreadable} && if [ -r ${unreadable} ]; then exit 77; fi; $<TARGET_FILE:tclsh> ${unreadable} 2>&1; echo \"exit $?\"")
+    set_tests_properties(tclsh_unreadable PROPERTIES
+        SKIP_RETURN_CODE 77
+        PASS_REGULAR_EXPRESSION "^couldn't read file \"[^\n]*\": permission denied\nexit 1\n$"
+    )
 endif()
 

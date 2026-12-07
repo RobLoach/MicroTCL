@@ -6,8 +6,11 @@
  *   tclsh file.tcl ?arg ...? Run a script.
  *
  * Sets tcl_interactive to 1 in the interactive shell, and 0 otherwise, like Tcl's tclsh. Adds the
- * exit command, which ends the shell with an optional exit code.
+ * exit command, which ends the shell with an optional exit code. Exit codes are cut down to their
+ * lowest byte by POSIX, like Tcl's tclsh, but a non-zero one that would become 0 is 1 instead.
  */
+#include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -157,6 +160,10 @@ static TCL_Result Exit(TCL* tcl, int argc, const char* argv[], void* userdata) {
     if (argc == 2 && TCL_ParseInt(tcl, argv[1], &code) != TCL_OK) {
         return TCL_ERROR;
     }
+    // A non-zero code that would be cut down to 0 by POSIX, like 256, is 1 instead.
+    if (code != 0 && code % 256 == 0) {
+        code = 1;
+    }
     fflush(stdout);
     exit(code);
 }
@@ -197,40 +204,74 @@ static int RunScript(const char* name, const char* script) {
     return 0;
 }
 
-/* Reads commands a line at a time with gets, until each is complete, printing their results. */
+/*
+ * Appends a line of stdin to a command, ending it with a newline, growing the command as needed.
+ * Returns 1 for a line, 0 at the end of the input, and -1 when out of memory.
+ */
+static int ReadLine(char** command, size_t* length, size_t* capacity) {
+    size_t start = *length;
+    for (;;) {
+        if (*capacity - *length < 256) {
+            char* grown = (char*)realloc(*command, *capacity * 2);
+            if (grown == NULL) {
+                return -1;
+            }
+            *command = grown;
+            *capacity *= 2;
+        }
+        size_t room = *capacity - *length;
+        if (fgets(*command + *length, (room > INT_MAX) ? INT_MAX : (int)room, stdin) == NULL) {
+            (*command)[*length] = '\0';
+            break;
+        }
+        *length += strlen(*command + *length);
+        if (*length > start && (*command)[*length - 1] == '\n') {
+            break;
+        }
+    }
+    if (*length == start) {
+        return 0;
+    }
+
+    // The last line might not have a newline, and Windows line endings lose their \r, like gets.
+    if ((*command)[*length - 1] != '\n') {
+        (*command)[(*length)++] = '\n';
+    }
+    else if (*length - start >= 2 && (*command)[*length - 2] == '\r') {
+        (*command)[--(*length) - 1] = '\n';
+    }
+    (*command)[*length] = '\0';
+    return 1;
+}
+
+/*
+ * Reads commands from stdin a line at a time, until each is complete, printing their results. It
+ * reads them itself, rather than with gets, so that scripts can't change how the shell reads.
+ */
 static int Interactive(void) {
     size_t length = 0;
     size_t capacity = 4096;
     char* command = (char*)malloc(capacity);
     if (command == NULL) {
+        fprintf(stderr, "tclsh: out of memory\n");
         return 1;
     }
     command[0] = '\0';
+    int result = 0;
     for (;;) {
         fputs((length == 0) ? "% " : "> ", stdout);
         fflush(stdout);
-        // gets gives -1 at the end of the input, and the line is put back with its newline.
-        if (TCL_Eval(tcl, "gets stdin tclsh_line") != TCL_OK || strcmp(TCL_GetResult(tcl), "-1") == 0) {
+        int status = ReadLine(&command, &length, &capacity);
+        if (status < 0) {
+            fflush(stdout);
+            fprintf(stderr, "tclsh: out of memory\n");
+            result = 1;
             break;
         }
-        const char* line = TCL_GetVar(tcl, "tclsh_line");
-        if (line == NULL) {
+        if (status == 0) {
+            fputs("\n", stdout);
             break;
         }
-        size_t lineLength = strlen(line);
-        if (length + lineLength + 2 > capacity) {
-            capacity = (length + lineLength + 2) * 2;
-            char* grown = (char*)realloc(command, capacity);
-            if (grown == NULL) {
-                break;
-            }
-            command = grown;
-        }
-        memcpy(command + length, line, lineLength);
-        length += lineLength;
-        command[length++] = '\n';
-        command[length] = '\0';
-        TCL_UnsetVar(tcl, "tclsh_line");
         if (!IsComplete(command)) {
             continue;
         }
@@ -247,9 +288,28 @@ static int Interactive(void) {
         length = 0;
         command[0] = '\0';
     }
-    fputs("\n", stdout);
     free(command);
-    return 0;
+    return result;
+}
+
+/* Describes why a file couldn't be read, like Tcl does. */
+static const char* FileError(int error) {
+    switch (error) {
+#ifdef ENOENT
+        case ENOENT:
+            return "no such file or directory";
+#endif
+#ifdef EACCES
+        case EACCES:
+            return "permission denied";
+#endif
+#ifdef EISDIR
+        case EISDIR:
+            return "illegal operation on a directory";
+#endif
+        default:
+            return strerror(error);
+    }
 }
 
 int main(int argc, char* argv[]) {
@@ -273,17 +333,25 @@ int main(int argc, char* argv[]) {
 
     int result = 0;
     if (argc > 1) {
+        errno = 0;
         FILE* file = fopen(argv[1], "rb");
-        if (file == NULL) {
-            fprintf(stderr, "couldn't read file \"%s\": no such file or directory\n", argv[1]);
+        char* script = (file != NULL) ? ReadAll(file) : NULL;
+        // A directory opens, but can't be read.
+        if (file == NULL || (script != NULL && ferror(file))) {
+            fprintf(stderr, "couldn't read file \"%s\": %s\n", argv[1], FileError(errno));
+            result = 1;
+        }
+        else if (script == NULL) {
+            fprintf(stderr, "tclsh: out of memory\n");
             result = 1;
         }
         else {
-            char* script = ReadAll(file);
-            fclose(file);
-            result = (script != NULL) ? RunScript(argv[1], script) : 1;
-            free(script);
+            result = RunScript(argv[1], script);
         }
+        if (file != NULL) {
+            fclose(file);
+        }
+        free(script);
     }
     else {
         result = Interactive();
