@@ -33,11 +33,12 @@ In **exactly one** C source file, define the implementation before including the
 
 // Custom command to build a string "Hello %s!"
 static TCL_Result Hello(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
     if (argc != 2) {
         return TCL_WrongArgs(tcl, "hello name");
     }
     const char* name = argv[1];
-    return TCL_SetResultf(tcl, "Hello, %s!", argv[1]);
+    return TCL_SetResultf(tcl, "Hello, %s!", name);
 }
 
 int main(void) {
@@ -106,6 +107,14 @@ TCL_Result TCL_SetResultFloat(TCL* tcl, float value);
 TCL_Result TCL_Error(TCL* tcl, const char* format, ...);
 TCL_Result TCL_WrongArgs(TCL* tcl, const char* usage);
 ```
+
+## Embedding
+
+- `TCL_GetResult()` and `TCL_GetVar()` stay valid until the result or variable changes, like with `TCL_Eval()`
+- A command's `argv` is only valid during the call
+- A command can call `TCL_Eval()`, and delete or replace any command, even itself or a running `proc`
+- Don't call `TCL_Quit()` from within a command
+- Use each interpreter from only one thread at a time. Separate interpreters share nothing
 
 ## C standard library
 

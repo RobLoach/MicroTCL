@@ -65,21 +65,25 @@ extern "C" {
  * `$name(index)` elements, `[command substitution]`, backslash sequences, and `#` comments.
  *
  * The built-in commands are `append`, `break`, `catch`, `concat`, `continue`, `error`, `eval`,
- * `expr`, `for`, `foreach`, `global`, `if`, `incr`, `info exists`, `join`, `lappend`, `lindex`,
- * `list`, `llength`, `lrange`, `proc`, `puts`, `return`, `set`, `split`, `string`, `unset`
- * and `while`. `string` has `compare`, `equal`, `first`, `index`, `last`, `length`, `match`,
- * `range`, `repeat`, `tolower`, `toupper`, `trim`, `trimleft` and `trimright`.
+ * `expr`, `for`, `foreach`, `format`, `gets stdin`, `global`, `if`, `incr`, `info exists`, `join`,
+ * `lappend`, `lassign`, `lindex`, `list`, `llength`, `lrange`, `proc`, `puts`, `return`, `set`,
+ * `split`, `string`, `unset` and `while`. `string` has `compare`, `equal`, `first`, `index`,
+ * `last`, `length`, `match`, `range`, `repeat`, `tolower`, `toupper`, `trim`, `trimleft` and
+ * `trimright`.
  *
  * `expr` has the arithmetic, comparison, bitwise, logical and `?:` operators, `eq`, `ne`,
  * `in`, `ni`, and the functions `abs`, `bool`, `double`, `int`, `max`, `min` and `round`, where
  * `double` gives a float.
+ *
+ * `format` is like sprintf(), with flags, widths, precisions and `%n$` positions.
  *
  * It differs from Tcl in that:
  * - Whole numbers are ints, and wrap around rather than growing. Other numbers are floats.
  * - Strings are bytes, so `string length` counts bytes rather than characters.
  * - Arrays are variables named like `name(index)`, without the `array` command.
  * - `**` only takes whole exponents, and there are no other math functions, like `sqrt`.
- * - There's no `{*}`, namespaces, `upvar`, `uplevel`, `switch`, `format`, `regexp`, or `dict`.
+ * - `format`'s `l` size is accepted, but numbers are always ints.
+ * - There's no `{*}`, namespaces, `upvar`, `uplevel`, `switch`, `regexp`, or `dict`.
  * - Expression syntax errors are reported more simply.
  */
 
@@ -129,6 +133,9 @@ extern "C" {
 /**
  * An interpreter, which holds the commands, variables and result of evaluating scripts.
  *
+ * Use each interpreter from only one thread at a time. Separate interpreters share nothing, so
+ * they can run on separate threads.
+ *
  * @see TCL_Init()
  * @see TCL_Quit()
  */
@@ -148,9 +155,13 @@ typedef enum TCL_Result {
 /**
  * A command that scripts can call.
  *
+ * It can call TCL_Eval() on the same interpreter, and delete or replace any command, even itself
+ * or a running procedure. Deleting or replacing itself calls its TCL_DeleteFunc right away, so
+ * don't use its userdata after that.
+ *
  * @param tcl the interpreter running the command.
  * @param argc how many words the command was called with, including its name.
- * @param argv the words, with argv[0] being the command's name.
+ * @param argv the words, with argv[0] being the command's name, which are only valid during the call.
  * @param userdata the pointer given to TCL_CreateCommand().
  * @returns TCL_OK with TCL_SetResult() for a value, or TCL_Error() for an error.
  * @see TCL_CreateCommand()
@@ -206,6 +217,8 @@ MICROTCL_API TCL* TCL_Init(void);
 /**
  * Close an interpreter, freeing its commands and variables.
  *
+ * Don't call it from within a command, as the interpreter is still running.
+ *
  * @param tcl the interpreter to close. NULL is ignored.
  * @see TCL_Init()
  */
@@ -236,7 +249,8 @@ MICROTCL_API TCL_Result TCL_EvalExpr(TCL* tcl, const char* expression);
  * Get the result of the last evaluation or command, or its error message.
  *
  * @param tcl the interpreter.
- * @returns the result, which stays valid until the next evaluation or result change.
+ * @returns the result, which stays valid until the result changes, like with TCL_SetResult() or
+ *          TCL_Eval().
  */
 MICROTCL_API const char* TCL_GetResult(TCL* tcl);
 
@@ -373,7 +387,8 @@ MICROTCL_API int TCL_DeleteCommand(TCL* tcl, const char* name);
  *
  * @param tcl the interpreter.
  * @param name the variable's name, like "x" or "colors(red)".
- * @returns the value, or NULL if the variable doesn't exist.
+ * @returns the value, or NULL if the variable doesn't exist. It stays valid until the variable
+ *          changes or goes away, like with TCL_SetVar() or TCL_Eval().
  */
 MICROTCL_API const char* TCL_GetVar(TCL* tcl, const char* name);
 
