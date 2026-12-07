@@ -344,7 +344,7 @@ MICROTCL_API TCL_Result TCL_Error(TCL* tcl, const char* format, ...);
  * @endcode
  *
  * @param tcl the interpreter.
- * @param usage how to call the command.
+ * @param usage how to call the command. NULL is the same as "".
  * @returns TCL_ERROR.
  */
 MICROTCL_API TCL_Result TCL_WrongArgs(TCL* tcl, const char* usage);
@@ -578,7 +578,7 @@ MICROTCL_API char** TCL_SplitList(TCL* tcl, const char* list, int* count);
  * Join strings into a Tcl list, quoting each element as needed.
  *
  * @param count how many strings there are.
- * @param items the strings.
+ * @param items the strings, where a NULL string is empty. NULL items gives an empty list.
  * @returns the list, to free with TCL_Free(), or NULL if out of memory.
  */
 MICROTCL_API char* TCL_MergeList(int count, const char* const* items);
@@ -1106,10 +1106,15 @@ static TCL_Result MicroTCL_OutOfMemory(TCL* tcl) {
 }
 
 static TCL_Result MicroTCL_SetResultLength(TCL* tcl, const char* text, size_t length) {
-    // The result itself, like TCL_SetResult(tcl, TCL_GetResult(tcl)), which clearing would lose.
-    if (text == tcl->result.data && text != NULL && length <= tcl->result.length) {
+    // Part of the result itself, like TCL_SetResult(tcl, TCL_GetResult(tcl) + 1), which clearing
+    // would lose. It's copied forwards, which is safe as the text is at or after the start.
+    char* data = tcl->result.data;
+    if (data != NULL && text >= data && text <= data + tcl->result.length && length <= (size_t)(data + tcl->result.length - text)) {
+        for (size_t i = 0; i < length; i++) {
+            data[i] = text[i];
+        }
         tcl->result.length = length;
-        tcl->result.data[length] = '\0';
+        data[length] = '\0';
         return TCL_OK;
     }
     MicroTCL_StringClear(&tcl->result);
@@ -2269,7 +2274,7 @@ MICROTCL_API TCL_Result TCL_SetVarInt(TCL* tcl, const char* name, int value) {
 }
 
 MICROTCL_API TCL_Result TCL_WrongArgs(TCL* tcl, const char* usage) {
-    return TCL_Error(tcl, "wrong # args: should be \"%s\"", usage);
+    return TCL_Error(tcl, "wrong # args: should be \"%s\"", (usage != NULL) ? usage : "");
 }
 
 /* Lists */
@@ -2487,7 +2492,7 @@ static int MicroTCL_ListAppend(MicroTCL_String* list, const char* element) {
 /* TCL_MergeList(), within the interpreter's string limit when there is one. */
 static char* MicroTCL_MergeList(TCL* tcl, int count, const char* const* items) {
     MicroTCL_String list = MicroTCL_StringNew(tcl);
-    for (int i = 0; i < count; i++) {
+    for (int i = 0; items != NULL && i < count; i++) {
         if (!MicroTCL_ListAppend(&list, items[i] != NULL ? items[i] : "")) {
             MicroTCL_StringFree(&list);
             return NULL;

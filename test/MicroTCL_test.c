@@ -391,6 +391,11 @@ static void test_lists(TCL* tcl) {
     TCL_Free(list);
     CHECK(TCL_SplitList(tcl, "{unclosed", &count) == NULL);
     CHECK(strcmp(TCL_GetResult(tcl), "unmatched open brace in list") == 0);
+
+    // No items is an empty list.
+    list = TCL_MergeList(3, NULL);
+    CHECK(list != NULL && strcmp(list, "") == 0);
+    TCL_Free(list);
 }
 
 static void test_strings(TCL* tcl) {
@@ -604,6 +609,16 @@ static void test_commands(TCL* tcl) {
     CHECK(TCL_SetResultf(tcl, "<%s>", TCL_GetResult(tcl)) == TCL_OK && strlen(TCL_GetResult(tcl)) == 302);
     CHECK(TCL_GetResult(tcl)[0] == '<' && TCL_GetResult(tcl)[1] == 'x' && TCL_GetResult(tcl)[301] == '>');
 
+    // A result made from part of the result, which overlaps it.
+    TCL_SetResult(tcl, "abcdef");
+    CHECK(TCL_SetResult(tcl, TCL_GetResult(tcl) + 1) == TCL_OK && strcmp(TCL_GetResult(tcl), "bcdef") == 0);
+    CHECK(TCL_SetResult(tcl, TCL_GetResult(tcl) + 5) == TCL_OK && strcmp(TCL_GetResult(tcl), "") == 0);
+    TCL_SetResult(tcl, "abcdef");
+    CHECK(TCL_SetResultf(tcl, "<%s>", TCL_GetResult(tcl) + 2) == TCL_OK && strcmp(TCL_GetResult(tcl), "<cdef>") == 0);
+    CHECK(TCL_Error(tcl, "failed: %s", TCL_GetResult(tcl) + 1) == TCL_ERROR && strcmp(TCL_GetResult(tcl), "failed: cdef>") == 0);
+    CHECK(TCL_Eval(tcl, "string repeat x 300") == TCL_OK);
+    CHECK(TCL_SetResultf(tcl, "<%s>", TCL_GetResult(tcl) + 100) == TCL_OK && strlen(TCL_GetResult(tcl)) == 202);
+
     // Without an interpreter, they fail rather than crash.
     CHECK(TCL_SetResult(NULL, "x") == TCL_ERROR && TCL_SetResultf(NULL, "%d", 1) == TCL_ERROR && TCL_SetResultInt(NULL, 1) == TCL_ERROR);
     CHECK(TCL_SetResultFloat(NULL, 1.0f) == TCL_ERROR && TCL_SetResultBoolean(NULL, 1) == TCL_ERROR);
@@ -619,6 +634,7 @@ static void test_commands(TCL* tcl) {
     CHECK(TCL_SplitList(NULL, "a b", &splitCount) == NULL);
 
     CHECK(TCL_WrongArgs(tcl, "hello name") == TCL_ERROR && strcmp(TCL_GetResult(tcl), "wrong # args: should be \"hello name\"") == 0);
+    CHECK(TCL_WrongArgs(tcl, NULL) == TCL_ERROR && strcmp(TCL_GetResult(tcl), "wrong # args: should be \"\"") == 0);
 
     // The command limit stops a script that runs for too long, even when it's caught.
     TCL_SetCommandLimit(tcl, 1000);
