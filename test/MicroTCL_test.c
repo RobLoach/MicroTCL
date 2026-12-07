@@ -132,6 +132,10 @@ static void test_parsing(TCL* tcl) {
     EVAL("", "");
     EVAL("  \n\n  ", "");
 
+    // Commands with many words, and words with a \0 in them, which ends them.
+    EVAL("list 1 2 3 4 5 6 7 8 9 10 [list 11 12] {13 14} \"15\"", "1 2 3 4 5 6 7 8 9 10 {11 12} {13 14} 15");
+    EVAL("string length a\\x00b", "1");
+
     // Arrays, as variables named like name(index), with the index substituted.
     EVAL("set color(red) #f00; set key red; set color($key)", "#f00");
     EVAL("set color(red)", "#f00");
@@ -619,6 +623,8 @@ static void test_commands(TCL* tcl) {
     TCL_SetStringLimit(tcl, 64);
     EVAL("set s {}; for {set i 0} {$i < 64} {incr i} {append s x}; string length $s", "64");
     EVAL_ERROR("append s x", "out of memory");
+    EVAL("string equal $s $s", "1");
+    EVAL_ERROR("string equal $s ${s}x", "out of memory");
     EVAL_ERROR("set t {}; while {1} {append t abcdefgh}", "out of memory");
     EVAL_ERROR("string repeat x 65", "out of memory");
     EVAL("string length [string repeat x 64]", "64");
