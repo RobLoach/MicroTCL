@@ -622,17 +622,18 @@ static void test_commands(TCL* tcl) {
     CHECK(TCL_Error(tcl, "failed: %s", TCL_GetResult(tcl)) == TCL_ERROR && strcmp(TCL_GetResult(tcl), "failed: <abc>") == 0);
     CHECK(TCL_Eval(tcl, "string repeat x 300") == TCL_OK);
     CHECK(TCL_SetResultf(tcl, "<%s>", TCL_GetResult(tcl)) == TCL_OK && strlen(TCL_GetResult(tcl)) == 302);
-    CHECK(TCL_GetResult(tcl)[0] == '<' && TCL_GetResult(tcl)[1] == 'x' && TCL_GetResult(tcl)[301] == '>');
+    CHECK(strncmp(TCL_GetResult(tcl), "<x", 2) == 0 && strcmp(strchr(TCL_GetResult(tcl), '>'), ">") == 0);
 
-    // A result made from part of the result, which overlaps it.
+    // A result made from part of the result, which overlaps it. strchr() finds the part, as GCC
+    // warns about an offset past "", which it thinks the result could be.
     TCL_SetResult(tcl, "abcdef");
-    CHECK(TCL_SetResult(tcl, TCL_GetResult(tcl) + 1) == TCL_OK && strcmp(TCL_GetResult(tcl), "bcdef") == 0);
-    CHECK(TCL_SetResult(tcl, TCL_GetResult(tcl) + 5) == TCL_OK && strcmp(TCL_GetResult(tcl), "") == 0);
+    CHECK(TCL_SetResult(tcl, strchr(TCL_GetResult(tcl), 'b')) == TCL_OK && strcmp(TCL_GetResult(tcl), "bcdef") == 0);
+    CHECK(TCL_SetResult(tcl, strchr(TCL_GetResult(tcl), '\0')) == TCL_OK && strcmp(TCL_GetResult(tcl), "") == 0);
     TCL_SetResult(tcl, "abcdef");
-    CHECK(TCL_SetResultf(tcl, "<%s>", TCL_GetResult(tcl) + 2) == TCL_OK && strcmp(TCL_GetResult(tcl), "<cdef>") == 0);
-    CHECK(TCL_Error(tcl, "failed: %s", TCL_GetResult(tcl) + 1) == TCL_ERROR && strcmp(TCL_GetResult(tcl), "failed: cdef>") == 0);
-    CHECK(TCL_Eval(tcl, "string repeat x 300") == TCL_OK);
-    CHECK(TCL_SetResultf(tcl, "<%s>", TCL_GetResult(tcl) + 100) == TCL_OK && strlen(TCL_GetResult(tcl)) == 202);
+    CHECK(TCL_SetResultf(tcl, "<%s>", strchr(TCL_GetResult(tcl), 'c')) == TCL_OK && strcmp(TCL_GetResult(tcl), "<cdef>") == 0);
+    CHECK(TCL_Error(tcl, "failed: %s", strchr(TCL_GetResult(tcl), 'c')) == TCL_ERROR && strcmp(TCL_GetResult(tcl), "failed: cdef>") == 0);
+    CHECK(TCL_Eval(tcl, "set overlap [string repeat x 100][string repeat y 200]") == TCL_OK);
+    CHECK(TCL_SetResultf(tcl, "<%s>", strchr(TCL_GetResult(tcl), 'y')) == TCL_OK && strlen(TCL_GetResult(tcl)) == 202);
 
     // Without an interpreter, they fail rather than crash.
     CHECK(TCL_SetResult(NULL, "x") == TCL_ERROR && TCL_SetResultf(NULL, "%d", 1) == TCL_ERROR && TCL_SetResultInt(NULL, 1) == TCL_ERROR);
