@@ -36,8 +36,21 @@ static void test_free(void* memory) {
     free(memory);
 }
 
+static void* test_realloc(void* memory, size_t size) {
+    if (test_fail_after >= 0 && test_allocations_made >= test_fail_after) {
+        return NULL;
+    }
+    test_allocations_made++;
+    void* grown = realloc(memory, size);
+    if (grown != NULL && memory == NULL) {
+        test_allocations++;
+    }
+    return grown;
+}
+
 #define MICROTCL_MALLOC(size) test_malloc(size)
 #define MICROTCL_FREE(memory) test_free(memory)
+#define MICROTCL_REALLOC(memory, size) test_realloc((memory), (size))
 #define MICROTCL_IMPLEMENTATION
 #include "../MicroTCL.h"
 
@@ -636,6 +649,13 @@ static void test_commands(TCL* tcl) {
     EVAL_ERROR("proc all {args} {return $args}; all $s $s", "out of memory");
     TCL_SetStringLimit(tcl, 0);
     EVAL("string length [string repeat x 5000]", "5000");
+
+    // A big result is freed by the next command, rather than kept.
+    EVAL("string length [string repeat x 5000]", "5000");
+    CHECK(tcl->result.capacity <= 1024);
+    EVAL("set big [string repeat x 5000]; set y 1", "1");
+    CHECK(tcl->result.capacity <= 1024);
+    EVAL("unset big", "");
     EVAL("string length \"$s$s\"", "128");
 
     // The depth limit stops scripts from nesting too deeply.
