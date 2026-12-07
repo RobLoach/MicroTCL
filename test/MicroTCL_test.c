@@ -630,6 +630,13 @@ static void test_commands(TCL* tcl) {
     EVAL_ERROR("proc all {args} {return $args}; all $s $s", "out of memory");
     TCL_SetStringLimit(tcl, 0);
     EVAL("string length [string repeat x 5000]", "5000");
+
+    // A big result is freed by the next command, rather than kept.
+    EVAL("string length [string repeat x 5000]", "5000");
+    CHECK(tcl->result.capacity <= 1024);
+    EVAL("set big [string repeat x 5000]; set y 1", "1");
+    CHECK(tcl->result.capacity <= 1024);
+    EVAL("unset big", "");
     EVAL("string length \"$s$s\"", "128");
 
     // The depth limit stops scripts from nesting too deeply.
