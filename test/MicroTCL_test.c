@@ -637,6 +637,17 @@ static void test_commands(TCL* tcl) {
     EVAL("proc down {n} {if {$n > 0} {down [expr {$n - 1}]}; return done}; down 3", "done");
     EVAL_ERROR("down 100", "too many nested evaluations (infinite loop?)");
     EVAL_ERROR("proc forever {} {forever}; forever", "too many nested evaluations (infinite loop?)");
+
+    // So do expressions and variable indexes, which would otherwise run out of C stack.
+    EVAL("expr {((((1 + 2))))}", "3");
+    EVAL_ERROR("expr {((((((((((((((((((((((((1))))))))))))))))))))))))}", "too many nested evaluations (infinite loop?)");
+    EVAL_ERROR("expr {!!!!!!!!!!!!!!!!!!!!!!!!!1}", "too many nested evaluations (infinite loop?)");
+    EVAL_ERROR("expr {-------------------------1}", "too many nested evaluations (infinite loop?)");
+    EVAL_ERROR("expr {1**1**1**1**1**1**1**1**1**1**1**1**1**1**1**1**1**1**1**1**1**1**1**1**1}", "too many nested evaluations (infinite loop?)");
+    EVAL_ERROR("expr {1?1?1?1?1?1?1?1?1?1?1?1?1?1?1?1?1?1?1?1?1?1?1?1?1:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0}", "too many nested evaluations (infinite loop?)");
+    EVAL("set a(x) x; set a($a($a($a(x))))", "x");
+    EVAL_ERROR("set y $a($a($a($a($a($a($a($a($a($a($a($a($a($a($a($a($a($a($a($a($a($a($a($a($a(x)))))))))))))))))))))))))", "too many nested evaluations (infinite loop?)");
+    EVAL("expr {1 - 2 - 3 + 4 * 5 / 2 % 7 << 1 | 1 & 3 ^ 2}", "-1");
     TCL_SetDepthLimit(tcl, 0);
     EVAL("down 100", "done");
     TCL_SetDepthLimit(NULL, 1);
