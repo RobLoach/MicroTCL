@@ -3504,7 +3504,7 @@ static int MicroTCL_ExprChoice(MicroTCL_Expr* expr, MicroTCL_Value* out) {
     return 1;
 }
 
-/* A whole expression, which counts as a level of nesting, as do (parentheses) and ?: within it. */
+/* An expression within another, like in (parentheses), ?: or a function's arguments, which counts as a level of nesting. */
 static int MicroTCL_ExprTernary(MicroTCL_Expr* expr, MicroTCL_Value* out) {
     if (!MicroTCL_ExprNest(expr)) {
         return 0;
@@ -3545,7 +3545,9 @@ static TCL_Result MicroTCL_EvalExpr(TCL* tcl, const char* expression) {
     if (*expr.p == '\0') {
         return TCL_Error(tcl, "empty expression\nin expression \"%s\"", expression);
     }
-    if (!MicroTCL_ExprTernary(&expr, &value)) {
+    // The whole expression isn't a level of nesting, so that a procedure calling itself in an
+    // expression, like expr {$n * [fact ...]}, can go as deep as one that doesn't.
+    if (!MicroTCL_ExprChoice(&expr, &value)) {
         return (expr.code != TCL_OK) ? expr.code : TCL_ERROR;
     }
     MicroTCL_ExprSpace(&expr);
