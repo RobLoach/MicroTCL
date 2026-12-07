@@ -36,8 +36,21 @@ static void test_free(void* memory) {
     free(memory);
 }
 
+static void* test_realloc(void* memory, size_t size) {
+    if (test_fail_after >= 0 && test_allocations_made >= test_fail_after) {
+        return NULL;
+    }
+    test_allocations_made++;
+    void* grown = realloc(memory, size);
+    if (grown != NULL && memory == NULL) {
+        test_allocations++;
+    }
+    return grown;
+}
+
 #define MICROTCL_MALLOC(size) test_malloc(size)
 #define MICROTCL_FREE(memory) test_free(memory)
+#define MICROTCL_REALLOC(memory, size) test_realloc((memory), (size))
 #define MICROTCL_IMPLEMENTATION
 #include "../MicroTCL.h"
 
@@ -131,6 +144,10 @@ static void test_parsing(TCL* tcl) {
     EVAL("set y 1; set y 2;", "2");
     EVAL("", "");
     EVAL("  \n\n  ", "");
+
+    // Commands with many words, and words with a \0 in them, which ends them.
+    EVAL("list 1 2 3 4 5 6 7 8 9 10 [list 11 12] {13 14} \"15\"", "1 2 3 4 5 6 7 8 9 10 {11 12} {13 14} 15");
+    EVAL("string length a\\x00b", "1");
 
     // Arrays, as variables named like name(index), with the index substituted.
     EVAL("set color(red) #f00; set key red; set color($key)", "#f00");
@@ -630,6 +647,8 @@ static void test_commands(TCL* tcl) {
     EVAL_ERROR("append new [string repeat x 40] [string repeat x 40]", "out of memory");
     EVAL("string length $s; info exists new", "0");
     EVAL("string length $s", "64");
+    EVAL("string equal $s $s", "1");
+    EVAL_ERROR("string equal $s ${s}x", "out of memory");
     EVAL_ERROR("set t {}; while {1} {append t abcdefgh}", "out of memory");
     EVAL_ERROR("string repeat x 65", "out of memory");
     EVAL("string length [string repeat x 64]", "64");
@@ -641,6 +660,13 @@ static void test_commands(TCL* tcl) {
     EVAL_ERROR("proc all {args} {return $args}; all $s $s", "out of memory");
     TCL_SetStringLimit(tcl, 0);
     EVAL("string length [string repeat x 5000]", "5000");
+
+    // A big result is freed by the next command, rather than kept.
+    EVAL("string length [string repeat x 5000]", "5000");
+    CHECK(tcl->result.capacity <= 1024);
+    EVAL("set big [string repeat x 5000]; set y 1", "1");
+    CHECK(tcl->result.capacity <= 1024);
+    EVAL("unset big", "");
     EVAL("string length \"$s$s\"", "128");
 
     // The depth limit stops scripts from nesting too deeply.
@@ -648,6 +674,17 @@ static void test_commands(TCL* tcl) {
     EVAL("proc down {n} {if {$n > 0} {down [expr {$n - 1}]}; return done}; down 3", "done");
     EVAL_ERROR("down 100", "too many nested evaluations (infinite loop?)");
     EVAL_ERROR("proc forever {} {forever}; forever", "too many nested evaluations (infinite loop?)");
+
+    // So do expressions and variable indexes, which would otherwise run out of C stack.
+    EVAL("expr {((((1 + 2))))}", "3");
+    EVAL_ERROR("expr {((((((((((((((((((((((((1))))))))))))))))))))))))}", "too many nested evaluations (infinite loop?)");
+    EVAL_ERROR("expr {!!!!!!!!!!!!!!!!!!!!!!!!!1}", "too many nested evaluations (infinite loop?)");
+    EVAL_ERROR("expr {-------------------------1}", "too many nested evaluations (infinite loop?)");
+    EVAL_ERROR("expr {1**1**1**1**1**1**1**1**1**1**1**1**1**1**1**1**1**1**1**1**1**1**1**1**1}", "too many nested evaluations (infinite loop?)");
+    EVAL_ERROR("expr {1?1?1?1?1?1?1?1?1?1?1?1?1?1?1?1?1?1?1?1?1?1?1?1?1:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0}", "too many nested evaluations (infinite loop?)");
+    EVAL("set a(x) x; set a($a($a($a(x))))", "x");
+    EVAL_ERROR("set y $a($a($a($a($a($a($a($a($a($a($a($a($a($a($a($a($a($a($a($a($a($a($a($a($a(x)))))))))))))))))))))))))", "too many nested evaluations (infinite loop?)");
+    EVAL("expr {1 - 2 - 3 + 4 * 5 / 2 % 7 << 1 | 1 & 3 ^ 2}", "-1");
     TCL_SetDepthLimit(tcl, 0);
     EVAL("down 100", "done");
     TCL_SetDepthLimit(NULL, 1);
