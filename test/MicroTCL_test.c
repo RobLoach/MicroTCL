@@ -139,6 +139,21 @@ static void test_parsing(TCL* tcl) {
     EVAL("set y \\$x\\[\\]\\{", "$x[]{");
     EVAL("set y {a\\\n    b}", "a b");
     EVAL("set y [list a \\\n b]", "a b");
+
+    // A backslash and newline separates words, like a space, except within "quotes" or {braces}.
+    EVAL("llength [list a\\\nb]", "2");
+    EVAL("list {a}\\\nb", "a b");
+    EVAL("list \"a\"\\\n\tb", "a b");
+    EVAL("list \"a\\\n   b\"", "{a b}");
+    EVAL("set x 1;\\\nset y 2", "2");
+    EVAL("set y 3 \\\n", "3");
+    EVAL("set y 4\\\n", "4");
+    EVAL("set e \"\\[llength \\[list a\\\\\\nb]] + 1\"; expr $e", "3");
+    EVAL("expr \"0 ? $e : 5\"", "5");
+
+    // In a list, like Tcl, it's part of an element rather than between them.
+    EVAL("llength \"a\\\\\\nb\"", "1");
+    EVAL("lindex \"a\\\\\\n  b\" 0", "a b");
     EVAL("# A comment\nset y 1 ;# another\nset y 2", "2");
     EVAL("# A comment that continues \\\n onto the next line\nset y 3", "3");
     EVAL("set y 1; set y 2;", "2");

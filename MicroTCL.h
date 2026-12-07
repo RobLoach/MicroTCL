@@ -1599,9 +1599,10 @@ static TCL_Result MicroTCL_SubstVar(TCL* tcl, const char** text, MicroTCL_String
     return MicroTCL_StringAppend(out, var->value.data, var->value.length) ? TCL_OK : MicroTCL_OutOfMemory(tcl);
 }
 
-/* Whether the character ends a word or command. */
-static int MicroTCL_IsWordEnd(char c, int nested) {
-    return c == '\0' || MicroTCL_IsSpace(c) || c == '\n' || c == ';' || (nested && c == ']');
+/* Whether the text at p ends a word or command. A backslash and newline separates words, like a space. */
+static int MicroTCL_IsWordEnd(const char* p, int nested) {
+    char c = *p;
+    return c == '\0' || MicroTCL_IsSpace(c) || c == '\n' || c == ';' || (nested && c == ']') || (c == '\\' && p[1] == '\n');
 }
 
 /* Reads one word at text, with its substitutions, into out. */
@@ -1645,7 +1646,7 @@ static TCL_Result MicroTCL_ParseWord(TCL* tcl, const char** text, int nested, Mi
             return TCL_Error(tcl, "missing close-brace");
         }
         p++;
-        if (!MicroTCL_IsWordEnd(*p, nested)) {
+        if (!MicroTCL_IsWordEnd(p, nested)) {
             return TCL_Error(tcl, "extra characters after close-brace");
         }
         *text = p;
@@ -1658,7 +1659,7 @@ static TCL_Result MicroTCL_ParseWord(TCL* tcl, const char** text, int nested, Mi
         p++;
     }
     for (;;) {
-        if (quoted ? (*p == '"' || *p == '\0') : MicroTCL_IsWordEnd(*p, nested)) {
+        if (quoted ? (*p == '"' || *p == '\0') : MicroTCL_IsWordEnd(p, nested)) {
             break;
         }
         TCL_Result result = TCL_OK;
@@ -1683,7 +1684,7 @@ static TCL_Result MicroTCL_ParseWord(TCL* tcl, const char** text, int nested, Mi
             return TCL_Error(tcl, "missing \"");
         }
         p++;
-        if (!MicroTCL_IsWordEnd(*p, nested)) {
+        if (!MicroTCL_IsWordEnd(p, nested)) {
             return TCL_Error(tcl, "extra characters after close-quote");
         }
     }
