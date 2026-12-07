@@ -1675,6 +1675,19 @@ static TCL_Result MicroTCL_CountCommand(TCL* tcl) {
     return MicroTCL_LimitExceeded(tcl) ? TCL_Error(tcl, "command count limit exceeded") : TCL_OK;
 }
 
+/*
+ * Empties the result before a command runs. A big result from an earlier command is freed, rather
+ * than its memory being kept for as long as the interpreter.
+ */
+static void MicroTCL_ResetResult(TCL* tcl) {
+    if (tcl->result.capacity > 1024) {
+        MicroTCL_StringFree(&tcl->result);
+    }
+    else {
+        MicroTCL_StringClear(&tcl->result);
+    }
+}
+
 static TCL_Result MicroTCL_Invoke(TCL* tcl, int argc, char** argv) {
     if (MicroTCL_CountCommand(tcl) != TCL_OK) {
         return TCL_ERROR;
@@ -1683,7 +1696,7 @@ static TCL_Result MicroTCL_Invoke(TCL* tcl, int argc, char** argv) {
     if (command == NULL) {
         return TCL_Error(tcl, "invalid command name \"%s\"", argv[0]);
     }
-    MicroTCL_StringClear(&tcl->result);
+    MicroTCL_ResetResult(tcl);
     return command->func(tcl, argc, (const char**)argv, command->userdata);
 }
 
@@ -1709,7 +1722,7 @@ static TCL_Result MicroTCL_EvalScript(TCL* tcl, const char* script, int nested, 
 
     TCL_Result result = TCL_OK;
     const char* p = script;
-    MicroTCL_StringClear(&tcl->result);
+    MicroTCL_ResetResult(tcl);
     for (;;) {
         // Between commands.
         while (MicroTCL_IsSpace(*p) || *p == '\n' || *p == ';' || (p[0] == '\\' && p[1] == '\n')) {
