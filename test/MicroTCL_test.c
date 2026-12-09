@@ -187,19 +187,84 @@ static TCL_Result test_run(TCL* tcl, int argc, const char* argv[], void* userdat
     return TCL_Eval(tcl, argv[1]);
 }
 
+/* Evaluates its argument as another script, ignoring an error in it. */
+static TCL_Result test_ignore(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)argc;
+    (void)userdata;
+    TCL_Eval(tcl, argv[1]);
+    return TCL_SetResult(tcl, "");
+}
+
 static void test_error_line(TCL* tcl) {
     CHECK(TCL_Eval(tcl, "set a 1\nset b 2\nnope\nset c 3") == TCL_ERROR);
     CHECK(TCL_GetErrorLine(tcl) == 3);
     CHECK(TCL_Eval(tcl, "set a 1") == TCL_OK);
     CHECK(TCL_GetErrorLine(tcl) == 0);
 
-    // A failure within a procedure is reported at the line that called it.
-    CHECK(TCL_Eval(tcl, "proc fails {} {\n  set a 1\n  nope\n}\n\nfails") == TCL_ERROR);
-    CHECK(TCL_GetErrorLine(tcl) == 6);
     CHECK(TCL_Eval(tcl, "set a 1\nset b [nope]") == TCL_ERROR);
     CHECK(TCL_GetErrorLine(tcl) == 2);
-    CHECK(TCL_Eval(tcl, "if 1 {\n  set a 1\n  nope\n}") == TCL_ERROR);
+    CHECK(TCL_Eval(tcl, "set a [list 1 \\\n  2 \\\n  [nope]]") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 3);
+
+    // A failure within a procedure is reported where it's written in its body.
+    CHECK(TCL_Eval(tcl, "proc fails {} {\n  set a 1\n  nope\n}\nset b 2\nfails") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 3);
+    CHECK(TCL_Eval(tcl, "proc fails {} {set a 1; nope}\nfails") == TCL_ERROR);
     CHECK(TCL_GetErrorLine(tcl) == 1);
+    CHECK(TCL_Eval(tcl, "\nproc fails {} {\n  error oops\n}\nfails") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 3);
+    CHECK(TCL_Eval(tcl, "proc fails {} {\n  set b [\n    nope]\n}\nfails") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 3);
+
+    // Procedures calling each other, and one defined by another.
+    CHECK(TCL_Eval(tcl, "proc inner {} {\n  nope\n}\nproc outer {} {\n  set a 1\n  inner\n}\nouter") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 2);
+    CHECK(TCL_Eval(tcl, "proc outer {} {\n  proc inner {} {\n    nope\n  }\n  inner\n}\nouter") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 3);
+
+    // The wrong arguments to a procedure are where it's called.
+    CHECK(TCL_Eval(tcl, "proc one {a} {\n  return $a\n}\none") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 4);
+
+    // Within the bodies of other commands, and within those in a procedure.
+    CHECK(TCL_Eval(tcl, "if 1 {\n  set a 1\n  nope\n}") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 3);
+    CHECK(TCL_Eval(tcl, "if 0 {\n} else {\n  nope\n}") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 3);
+    CHECK(TCL_Eval(tcl, "if {\n  [nope]\n} {}") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 2);
+    CHECK(TCL_Eval(tcl, "proc loops {} {\n  foreach x {1 2} {\n    while 1 {\n      if {$x == 2} {\n        nope\n      }\n      break\n    }\n  }\n}\nloops") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 5);
+    CHECK(TCL_Eval(tcl, "for {set i 0} {$i < 2} {incr i} {\n  nope\n}") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 2);
+
+    // A caught error is forgotten, so a later one has its own line.
+    CHECK(TCL_Eval(tcl, "catch {\n  nope\n}") == TCL_OK);
+    CHECK(TCL_GetErrorLine(tcl) == 0);
+    CHECK(TCL_Eval(tcl, "catch {\n  nope\n}\nset a [nope]") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 4);
+    CHECK(TCL_Eval(tcl, "catch {\n  nope\n}\nif 1 \"\n  set a 1\n  nope\n\"") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 4);
+
+    // Where the line can't be known, it's the command that ran the script: with substitutions, eval,
+    // which puts its arguments together, or a backslash and newline within braces.
+    CHECK(TCL_Eval(tcl, "set body {\n  nope\n}\nif 1 $body") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 4);
+    CHECK(TCL_Eval(tcl, "set a 1\nif 1 {set a 2 \\\n  2\n  nope\n}") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 2);
+    CHECK(TCL_Eval(tcl, "set a 1\neval {\n  nope\n}") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 2);
+
+    // A procedure defined by an earlier TCL_Eval(), like a line of tclsh, is where it's called.
+    CHECK(TCL_Eval(tcl, "proc later {} {\n  set a 1\n  nope\n}") == TCL_OK);
+    CHECK(TCL_Eval(tcl, "set a 1\nlater") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 2);
+    CHECK(TCL_DeleteCommand(tcl, "fails"));
+    CHECK(TCL_DeleteCommand(tcl, "inner"));
+    CHECK(TCL_DeleteCommand(tcl, "outer"));
+    CHECK(TCL_DeleteCommand(tcl, "one"));
+    CHECK(TCL_DeleteCommand(tcl, "loops"));
+    CHECK(TCL_DeleteCommand(tcl, "later"));
 
     // An error in a script that a command evaluates keeps its line from that script.
     CHECK(TCL_CreateCommand(tcl, "run", test_run, NULL, NULL) == TCL_OK);
@@ -208,6 +273,23 @@ static void test_error_line(TCL* tcl) {
     CHECK(TCL_Eval(tcl, "set a 1\nrun {set b 2}\nnope") == TCL_ERROR);
     CHECK(TCL_GetErrorLine(tcl) == 3);
     CHECK(TCL_Eval(tcl, "run {return 5}\nset after 1") == TCL_OK);
+
+    // A procedure defined by that script, and called after it, is where it's called.
+    CHECK(TCL_Eval(tcl, "run {proc defined {} {\n  nope\n}}\nset a 1\ndefined") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 5);
+    CHECK(TCL_Eval(tcl, "run {proc defined {} {\n  nope\n}\ndefined}") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 2);
+    CHECK(TCL_Eval(tcl, "proc defined {} {\n  nope\n}\nrun {set a 1\ndefined}") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 2);
+    CHECK(TCL_DeleteCommand(tcl, "defined"));
+
+    // A script that fails, but is caught by the command running it, is forgotten.
+    CHECK(TCL_CreateCommand(tcl, "ignore", test_ignore, NULL, NULL) == TCL_OK);
+    CHECK(TCL_Eval(tcl, "ignore {\n  nope}") == TCL_OK);
+    CHECK(TCL_GetErrorLine(tcl) == 0);
+    CHECK(TCL_Eval(tcl, "ignore {\n  nope}\nset a [nope]") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 3);
+    CHECK(TCL_DeleteCommand(tcl, "ignore"));
     CHECK(TCL_DeleteCommand(tcl, "run"));
 }
 
@@ -808,6 +890,8 @@ static void test_integration(TCL* tcl) {
     CHECK(TCL_EvalNamed(tcl, "set a 1\n\nwrap {set b 2\nnope}", "main.tcl") == TCL_ERROR);
     CHECK(TCL_GetErrorLine(tcl) == 3 && strcmp(TCL_GetErrorName(tcl), "main.tcl") == 0);
     CHECK(strcmp(TCL_GetResult(tcl), "wrapped: invalid command name \"nope\"") == 0);
+    CHECK(TCL_EvalNamed(tcl, "proc fails {} {\n  set a 1\n  nope\n}\nfails", "procs.tcl") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 3 && strcmp(TCL_GetErrorName(tcl), "procs.tcl") == 0);
     CHECK(TCL_Eval(tcl, "nope") == TCL_ERROR);
     CHECK(TCL_GetErrorLine(tcl) == 1 && strcmp(TCL_GetErrorName(tcl), "") == 0);
     CHECK(TCL_EvalNamed(tcl, "set a 1", "main.tcl") == TCL_OK);
@@ -823,11 +907,16 @@ static void test_integration(TCL* tcl) {
     CHECK(TCL_EvalExpr(tcl, "[stop] + 1") == TCL_STOP);
     EVAL("set stopped 4", "4");
 
-    // The trace, with the name and line of each command, or of the command it's within.
+    // The trace, with the name and line of each command, even within a loop's body.
     traced[0] = '\0';
     TCL_SetTrace(tcl, test_trace, NULL);
     CHECK(TCL_EvalNamed(tcl, "set a 1\nforeach x {1 2} {\n  set y $x\n}\nsource inner.tcl {\nset z 3}", "steps.tcl") == TCL_OK);
-    CHECK(strcmp(traced, "steps.tcl:1:set|steps.tcl:2:foreach|steps.tcl:2:set|steps.tcl:2:set|steps.tcl:5:source|inner.tcl:2:set|") == 0);
+    CHECK(strcmp(traced, "steps.tcl:1:set|steps.tcl:2:foreach|steps.tcl:3:set|steps.tcl:3:set|steps.tcl:5:source|inner.tcl:2:set|") == 0);
+
+    // Within a procedure too, and where the line can't be known, like in eval, the line it's within.
+    traced[0] = '\0';
+    CHECK(TCL_EvalNamed(tcl, "proc traced {} {\n  set q 1\n  eval {set r 2}\n}\ntraced", "procs.tcl") == TCL_OK);
+    CHECK(strcmp(traced, "procs.tcl:1:proc|procs.tcl:5:traced|procs.tcl:2:set|procs.tcl:3:eval|procs.tcl:3:set|") == 0);
     traced[0] = '\0';
     TCL_SetTrace(tcl, test_trace, &traced);
     CHECK(TCL_Eval(tcl, "set a 1\nhalt\nset a 2") == TCL_STOP);
