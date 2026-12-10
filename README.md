@@ -81,13 +81,17 @@ See [MicroTCL.h](MicroTCL.h) for a list of all available functions. These are th
 TCL* TCL_Init(void);
 void TCL_Quit(TCL* tcl);
 TCL_Result TCL_Eval(TCL* tcl, const char* script);
+TCL_Result TCL_EvalNamed(TCL* tcl, const char* script, const char* name);
 const char* TCL_GetResult(TCL* tcl);
 int TCL_GetErrorLine(TCL* tcl);
+const char* TCL_GetErrorName(TCL* tcl);
 TCL_Result TCL_GetResultInt(TCL* tcl, int* value);
+int TCL_IsComplete(const char* script);
 void TCL_SetCommandLimit(TCL* tcl, int limit);
 void TCL_SetDepthLimit(TCL* tcl, int limit);
 void TCL_SetStringLimit(TCL* tcl, int limit);
 void TCL_SetOutput(TCL* tcl, TCL_OutputFunc func, void* userdata);
+void TCL_SetTrace(TCL* tcl, TCL_TraceFunc func, void* userdata);
 
 // Variables
 const char* TCL_GetVar(TCL* tcl, const char* name);
@@ -99,16 +103,34 @@ TCL_Result TCL_GetVarFloat(TCL* tcl, const char* name, float* value);
 
 // Custom Commands
 TCL_Result TCL_CreateCommand(TCL* tcl, const char* name, TCL_CommandFunc func, void* userdata, TCL_DeleteFunc deleteFunc);
+TCL_Result TCL_CreateCommands(TCL* tcl, const TCL_CommandDef* commands, int count);
+TCL_Result TCL_CheckArgs(TCL* tcl, int argc, int minimum, int maximum, const char* usage);
 TCL_Result TCL_ParseInt(TCL* tcl, const char* text, int* value);
 TCL_Result TCL_SetResult(TCL* tcl, const char* text);
 TCL_Result TCL_SetResultf(TCL* tcl, const char* format, ...);
 TCL_Result TCL_SetResultInt(TCL* tcl, int value);
 TCL_Result TCL_SetResultFloat(TCL* tcl, float value);
+TCL_Result TCL_SetResultList(TCL* tcl, int count, const char* const* items);
 TCL_Result TCL_Error(TCL* tcl, const char* format, ...);
 TCL_Result TCL_WrongArgs(TCL* tcl, const char* usage);
+TCL_Result TCL_Stop(TCL* tcl);
 ```
 
-## Embedding
+## Writing commands
+
+[examples/embed.c](examples/embed.c) is a small game driven by scripts, which shows each of these.
+
+- **Add them from a table** with `TCL_CreateCommands()`, with the application's state as each one's `userdata`. For state that every command shares, `TCL_SetUserData()` and `TCL_GetUserData()` work too.
+- **Check the arguments first**, with `TCL_CheckArgs(tcl, argc, minimum, maximum, usage)`, where `usage` is how to call it, like `"move dx dy ?speed?"`, for Tcl's `wrong # args: should be "move dx dy ?speed?"`. Then parse them with `TCL_ParseInt()`, `TCL_ParseFloat()` and `TCL_ParseBoolean()`, which set Tcl's errors, like `expected integer but got "abc"`.
+- **Return a value** with `TCL_SetResult()`, `TCL_SetResultInt()`, `TCL_SetResultFloat()` or `TCL_SetResultBoolean()`, and a list, like a position, with `TCL_SetResultList()`, which quotes what needs it. Return `TCL_OK`.
+- **Fail** with `return TCL_Error(tcl, "...")`, which is on the line of the command. Its arguments can include the result, like `TCL_Error(tcl, "failed: %s", TCL_GetResult(tcl))`. When a command evaluates a script and passes on its `TCL_ERROR` without a new message, the error keeps the name and line of that script.
+- **Stop the script**, like for an exit command or a closed window, with `return TCL_Stop(tcl)`. Nothing in the script can catch it, and `TCL_Eval()` returns `TCL_STOP`.
+- **Name the scripts** you evaluate, like with their file names, with `TCL_EvalNamed()`, so errors can be shown like `steps.tcl:12: ...`, with `TCL_GetErrorName()` and `TCL_GetErrorLine()`.
+- **Limit untrusted scripts** with `TCL_SetCommandLimit()`, `TCL_SetDepthLimit()` and `TCL_SetStringLimit()`, so they can't run forever, nest too deeply or use up the memory.
+- **Trace them** with `TCL_SetTrace()`, which is called before each command with its script's name and line, to print what a script is doing, or to stop at a command like a debugger.
+- **Read a script a line at a time**, like in a shell, with `TCL_IsComplete()`, which says when its braces, brackets and quotes are closed.
+
+Lifetimes:
 
 - `TCL_GetResult()` and `TCL_GetVar()` stay valid until the result or variable changes, like with `TCL_Eval()`
 - A command's `argv` is only valid during the call
@@ -146,6 +168,7 @@ To have a smaller compilation, it's possible to use the following:
 #define MICROTCL_NO_LISTS          // No list commands, like lindex and split
 #define MICROTCL_NO_FORMAT         // No format command
 #define MICROTCL_NO_EXPR_FUNCTIONS // No expr functions, like abs() and round()
+#define MICROTCL_NO_IS_COMPLETE    // No TCL_IsComplete()
 #define MICROTCL_IMPLEMENTATION
 #include "MicroTCL.h"
 ```
@@ -193,13 +216,29 @@ puts [format "Greeted %d of them." $argc]
 
 ## Build
 
-Builds `tclsh` and runs the tests:
+Builds `tclsh` and the examples, and runs the tests:
 
 ```bash
 cmake -B build
 cmake --build build
 ctest --test-dir build --output-on-failure
 ```
+
+## CMake
+
+MicroTCL is the `MicroTCL::MicroTCL` target, from FetchContent:
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(MicroTCL
+    GIT_REPOSITORY https://github.com/RobLoach/MicroTCL.git
+    GIT_TAG main
+)
+FetchContent_MakeAvailable(MicroTCL)
+target_link_libraries(my_app PRIVATE MicroTCL::MicroTCL)
+```
+
+Or, once installed with `cmake --install build`, from `find_package(MicroTCL)`.
 
 ## License
 

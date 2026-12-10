@@ -149,7 +149,8 @@ typedef enum TCL_Result {
     TCL_ERROR = 1,    /**< Failed. The result is the error message. */
     TCL_RETURN = 2,   /**< `return` was called. */
     TCL_BREAK = 3,    /**< `break` was called. */
-    TCL_CONTINUE = 4  /**< `continue` was called. */
+    TCL_CONTINUE = 4, /**< `continue` was called. */
+    TCL_STOP = 5      /**< The script was stopped with TCL_Stop(), which nothing in it can catch. */
 } TCL_Result;
 
 /**
@@ -200,6 +201,30 @@ typedef void (*TCL_OutputFunc)(TCL* tcl, const char* text, size_t length, void* 
 typedef size_t (*TCL_InputFunc)(TCL* tcl, char* buffer, size_t size, void* userdata);
 
 /**
+ * Called before each command runs, like to print what a script is doing, or to step through it.
+ *
+ * @param tcl the interpreter running the command.
+ * @param name the name of the script, given to TCL_EvalNamed(), or NULL.
+ * @param line the line of the command within that script, starting at 1. A command within a
+ *        procedure or a loop's body gives the line of the command it's in, like the loop.
+ * @param argc how many words the command has, including its name.
+ * @param argv the words, which are only valid during the call.
+ * @param userdata the pointer given to TCL_SetTrace().
+ * @returns TCL_OK to run the command, or another result to return instead, like TCL_Stop().
+ * @see TCL_SetTrace()
+ */
+typedef TCL_Result (*TCL_TraceFunc)(TCL* tcl, const char* name, int line, int argc, const char* argv[], void* userdata);
+
+/**
+ * A command for TCL_CreateCommands().
+ */
+typedef struct TCL_CommandDef {
+    const char* name; /**< The command's name. */
+    TCL_CommandFunc func; /**< The function that runs it. */
+    void* userdata; /**< A pointer handed to the function. */
+} TCL_CommandDef;
+
+/**
  * Get the version of MicroTCL that is linked against.
  *
  * @returns the version number, as MICROTCL_VERSIONNUM(major, minor, micro).
@@ -237,6 +262,23 @@ MICROTCL_API void TCL_Quit(TCL* tcl);
 MICROTCL_API TCL_Result TCL_Eval(TCL* tcl, const char* script);
 
 /**
+ * Evaluate a script with a name, like its file name, which errors within it can be found by.
+ *
+ * @code
+ * if (TCL_EvalNamed(tcl, text, "steps.tcl") != TCL_OK) {
+ *     printf("%s:%d: %s\n", TCL_GetErrorName(tcl), TCL_GetErrorLine(tcl), TCL_GetResult(tcl));
+ * }
+ * @endcode
+ *
+ * @param tcl the interpreter to evaluate the script in.
+ * @param script the script, as a NUL-terminated string.
+ * @param name the name, which is copied when there's an error, or NULL for none.
+ * @returns the same as TCL_Eval().
+ * @see TCL_GetErrorName()
+ */
+MICROTCL_API TCL_Result TCL_EvalNamed(TCL* tcl, const char* script, const char* name);
+
+/**
  * Evaluate an expression, like the `expr` command.
  *
  * @param tcl the interpreter to evaluate the expression in.
@@ -257,28 +299,84 @@ MICROTCL_API const char* TCL_GetResult(TCL* tcl);
 /**
  * Get the line, within the script given to TCL_Eval(), of the command that failed.
  *
- * When a command evaluates another script with TCL_Eval(), like a command that loads and runs a
- * file, an error within that script keeps its line from that script.
+ * When a command evaluates another script, like a command that loads and runs a file, and passes
+ * on its error, the error keeps its line, and name, from that script. When the command sets an
+ * error of its own with TCL_Error(), the error is on the line of the command.
  *
  * @param tcl the interpreter.
  * @returns the line number, starting at 1, or 0 if there was no error.
+ * @see TCL_GetErrorName()
  */
 MICROTCL_API int TCL_GetErrorLine(TCL* tcl);
+
+/**
+ * Get the name, given to TCL_EvalNamed(), of the script that the error is in.
+ *
+ * @param tcl the interpreter.
+ * @returns the name, or NULL when the script had no name, or there was no error.
+ * @see TCL_GetErrorLine()
+ */
+MICROTCL_API const char* TCL_GetErrorName(TCL* tcl);
+
+/**
+ * Stop the script, from within a command, like for an exit command or a closed window.
+ *
+ * Nothing in the script can catch it, so TCL_Eval() returns TCL_STOP. Evaluating again works
+ * as before.
+ *
+ * @code
+ * static TCL_Result Exit(TCL* tcl, int argc, const char* argv[], void* userdata) {
+ *     return TCL_Stop(tcl);
+ * }
+ * @endcode
+ *
+ * @param tcl the interpreter.
+ * @returns TCL_STOP, for the command to return.
+ */
+MICROTCL_API TCL_Result TCL_Stop(TCL* tcl);
+
+#ifndef MICROTCL_NO_IS_COMPLETE
+/**
+ * Whether a script is complete, with its braces, brackets and quotes closed, and not ending with
+ * a backslash. Reading a script a line at a time, like in a shell, this says when to run it.
+ *
+ * @param script the script so far.
+ * @returns 1 when it's complete, or 0.
+ */
+MICROTCL_API int TCL_IsComplete(const char* script);
+#endif
 
 /**
  * Set the result of a command.
  *
  * @param tcl the interpreter.
- * @param text the result, which is copied. NULL sets an empty result.
+ * @param text the result, which is copied. NULL sets an empty result. It can be the result itself,
+ *        or part of it, like TCL_GetResult(tcl) + 1.
  * @returns TCL_OK, or TCL_ERROR if out of memory.
  */
 MICROTCL_API TCL_Result TCL_SetResult(TCL* tcl, const char* text);
 
 /**
+ * Set the result of a command to a list of the items, quoting each as needed.
+ *
+ * @code
+ * const char* items[] = {"a", "b c"};
+ * return TCL_SetResultList(tcl, 2, items); // a {b c}
+ * @endcode
+ *
+ * @param tcl the interpreter.
+ * @param count how many items there are.
+ * @param items the items.
+ * @returns TCL_OK, or TCL_ERROR if out of memory.
+ */
+MICROTCL_API TCL_Result TCL_SetResultList(TCL* tcl, int count, const char* const* items);
+
+/**
  * Set the result of a command, formatted like printf().
  *
  * @param tcl the interpreter.
- * @param format the printf() style format.
+ * @param format the printf() style format. The arguments can include the result itself, like
+ *        TCL_SetResultf(tcl, "[%s]", TCL_GetResult(tcl)).
  * @returns TCL_OK, or TCL_ERROR if out of memory.
  */
 MICROTCL_API TCL_Result TCL_SetResultf(TCL* tcl, const char* format, ...);
@@ -328,8 +426,12 @@ MICROTCL_API TCL_Result TCL_SetResultBoolean(TCL* tcl, int value);
  * return TCL_Error(tcl, "expected a color but got \"%s\"", argv[1]);
  * @endcode
  *
+ * The error is on the line of the command that returns it, even when the command evaluated a
+ * script that failed, as it's an error of its own.
+ *
  * @param tcl the interpreter.
- * @param format the printf() style format.
+ * @param format the printf() style format. The arguments can include the result itself, like
+ *        TCL_Error(tcl, "failed: %s", TCL_GetResult(tcl)).
  * @returns TCL_ERROR.
  */
 MICROTCL_API TCL_Result TCL_Error(TCL* tcl, const char* format, ...);
@@ -348,6 +450,24 @@ MICROTCL_API TCL_Result TCL_Error(TCL* tcl, const char* format, ...);
  * @returns TCL_ERROR.
  */
 MICROTCL_API TCL_Result TCL_WrongArgs(TCL* tcl, const char* usage);
+
+/**
+ * Check how many arguments a command was given, with TCL_WrongArgs() if it's the wrong number.
+ *
+ * @code
+ * if (TCL_CheckArgs(tcl, argc, 1, 2, "greet name ?greeting?") != TCL_OK) {
+ *     return TCL_ERROR;
+ * }
+ * @endcode
+ *
+ * @param tcl the interpreter.
+ * @param argc how many words the command was called with, including its name.
+ * @param minimum the fewest arguments, not counting the name.
+ * @param maximum the most arguments, or -1 for any number.
+ * @param usage how to call the command, for the error.
+ * @returns TCL_OK, or TCL_ERROR with "wrong # args: should be ...".
+ */
+MICROTCL_API TCL_Result TCL_CheckArgs(TCL* tcl, int argc, int minimum, int maximum, const char* usage);
 
 /**
  * Add a command, replacing any command with the same name.
@@ -372,6 +492,24 @@ MICROTCL_API TCL_Result TCL_WrongArgs(TCL* tcl, const char* usage);
  * @returns TCL_OK, or TCL_ERROR if out of memory.
  */
 MICROTCL_API TCL_Result TCL_CreateCommand(TCL* tcl, const char* name, TCL_CommandFunc func, void* userdata, TCL_DeleteFunc deleteFunc);
+
+/**
+ * Add commands from a table, like a library's.
+ *
+ * @code
+ * static const TCL_CommandDef commands[] = {
+ *     {"hello", Hello, NULL},
+ *     {"goodbye", Goodbye, NULL},
+ * };
+ * TCL_CreateCommands(tcl, commands, sizeof(commands) / sizeof(commands[0]));
+ * @endcode
+ *
+ * @param tcl the interpreter.
+ * @param commands the commands.
+ * @param count how many there are.
+ * @returns TCL_OK, or TCL_ERROR if out of memory, with the commands before it added.
+ */
+MICROTCL_API TCL_Result TCL_CreateCommands(TCL* tcl, const TCL_CommandDef* commands, int count);
 
 /**
  * Delete a command.
@@ -634,6 +772,25 @@ MICROTCL_API void TCL_SetUserData(TCL* tcl, void* userdata);
 MICROTCL_API void TCL_SetCommandLimit(TCL* tcl, int limit);
 
 /**
+ * Call a function before each command runs, like to print what a script is doing, or to step
+ * through it.
+ *
+ * @code
+ * static TCL_Result Trace(TCL* tcl, const char* name, int line, int argc, const char* argv[], void* userdata) {
+ *     printf("%s:%d: %s\n", name ? name : "script", line, argv[0]);
+ *     return TCL_OK;
+ * }
+ *
+ * TCL_SetTrace(tcl, Trace, NULL);
+ * @endcode
+ *
+ * @param tcl the interpreter.
+ * @param func the function, or NULL to stop tracing.
+ * @param userdata a pointer handed to the function.
+ */
+MICROTCL_API void TCL_SetTrace(TCL* tcl, TCL_TraceFunc func, void* userdata);
+
+/**
  * Set how deeply scripts can nest, like a procedure that calls itself, beyond which it fails with
  * "too many nested evaluations (infinite loop?)". (Parentheses) in expressions, and $name(index)
  * in a variable's index, count too. Each level uses some of the C stack, so a small stack needs a
@@ -722,6 +879,7 @@ MICROTCL_API void* TCL_GetUserData(TCL* tcl);
  *   `lindex`, `list`, `llength`, `lrange` and `split`. TCL_SplitList() and TCL_MergeList() stay.
  * - MICROTCL_NO_FORMAT: Leave out the `format` command.
  * - MICROTCL_NO_EXPR_FUNCTIONS: Leave out the `expr` functions, like `abs()` and `round()`.
+ * - MICROTCL_NO_IS_COMPLETE: Leave out TCL_IsComplete().
  *
  * @see TCL_Init()
  */
@@ -885,8 +1043,15 @@ struct TCL {
     int commandLimit; /* The most commands to run, or 0 for no limit. */
     int commandCount; /* The commands run since TCL_Eval() or TCL_EvalExpr() was called. */
     const char* script; /* The script given to TCL_Eval(), for the error line. */
+    const char* scriptName; /* The name given to TCL_EvalNamed() for the script, or NULL. */
     const char* text; /* The script being parsed, which is the same as script for its error line. */
+    const char* linePlace; /* How far the lines of the script have been counted, and to which line. */
+    int lineNumber;
     int errorLine;
+    char* errorName; /* A copy of the name of the script that the error is in, or NULL. */
+    TCL_TraceFunc trace;
+    void* traceUserData;
+    int traceLine; /* The line of the command running, for the trace. */
     TCL_OutputFunc output;
     void* outputUserData;
     TCL_InputFunc input;
@@ -1184,12 +1349,41 @@ MICROTCL_API TCL_Result TCL_SetResultf(TCL* tcl, const char* format, ...) {
     return result;
 }
 
+/* Keeps a copy of the name of the script that the error is in, or forgets it with NULL. */
+static void MicroTCL_SetErrorName(TCL* tcl, const char* name) {
+    MICROTCL_FREE(tcl->errorName);
+    tcl->errorName = (name != NULL) ? MicroTCL_StrDup(name, MICROTCL_STRLEN(name)) : NULL;
+}
+
 MICROTCL_API TCL_Result TCL_Error(TCL* tcl, const char* format, ...) {
     va_list args;
     va_start(args, format);
     MicroTCL_SetResultV(tcl, format, args);
     va_end(args);
+
+    // A new error, rather than one passed on from a script the command evaluated, is on the
+    // command's own line.
+    if (tcl != NULL) {
+        tcl->errorLine = 0;
+        MicroTCL_SetErrorName(tcl, NULL);
+    }
     return TCL_ERROR;
+}
+
+MICROTCL_API const char* TCL_GetErrorName(TCL* tcl) {
+    return (tcl != NULL && tcl->errorLine > 0) ? tcl->errorName : NULL;
+}
+
+MICROTCL_API TCL_Result TCL_Stop(TCL* tcl) {
+    (void)tcl;
+    return TCL_STOP;
+}
+
+MICROTCL_API void TCL_SetTrace(TCL* tcl, TCL_TraceFunc func, void* userdata) {
+    if (tcl != NULL) {
+        tcl->trace = func;
+        tcl->traceUserData = userdata;
+    }
 }
 
 MICROTCL_API void TCL_Free(void* memory) {
@@ -1401,6 +1595,15 @@ MICROTCL_API TCL_Result TCL_CreateCommand(TCL* tcl, const char* name, TCL_Comman
     command->func = func;
     command->userdata = userdata;
     command->deleteFunc = deleteFunc;
+    return TCL_OK;
+}
+
+MICROTCL_API TCL_Result TCL_CreateCommands(TCL* tcl, const TCL_CommandDef* commands, int count) {
+    for (int i = 0; commands != NULL && i < count; i++) {
+        if (TCL_CreateCommand(tcl, commands[i].name, commands[i].func, commands[i].userdata, NULL) != TCL_OK) {
+            return TCL_ERROR;
+        }
+    }
     return TCL_OK;
 }
 
@@ -1744,6 +1947,21 @@ static TCL_Result MicroTCL_CountCommand(TCL* tcl) {
 }
 
 /*
+ * The line of a place in the script given to TCL_Eval(), counting on from the last place, as the
+ * commands come in order.
+ */
+static int MicroTCL_LineOf(TCL* tcl, const char* place) {
+    if (tcl->linePlace == NULL || place < tcl->linePlace) {
+        tcl->linePlace = tcl->script;
+        tcl->lineNumber = 1;
+    }
+    for (; tcl->linePlace < place; tcl->linePlace++) {
+        tcl->lineNumber += (*tcl->linePlace == '\n') ? 1 : 0;
+    }
+    return tcl->lineNumber;
+}
+
+/*
  * Empties the result before a command runs. A big result from an earlier command is freed, rather
  * than its memory being kept for as long as the interpreter.
  */
@@ -1759,6 +1977,12 @@ static void MicroTCL_ResetResult(TCL* tcl) {
 static TCL_Result MicroTCL_Invoke(TCL* tcl, int argc, char** argv) {
     if (MicroTCL_CountCommand(tcl) != TCL_OK) {
         return TCL_ERROR;
+    }
+    if (tcl->trace != NULL) {
+        TCL_Result traced = tcl->trace(tcl, tcl->scriptName, tcl->traceLine, argc, (const char**)argv, tcl->traceUserData);
+        if (traced != TCL_OK) {
+            return traced;
+        }
     }
     MicroTCL_Command* command = MicroTCL_FindCommand(tcl, argv[0]);
     if (command == NULL) {
@@ -1866,6 +2090,11 @@ static TCL_Result MicroTCL_EvalScript(TCL* tcl, const char* script, int nested, 
                     argv[i] = words.data + offset + sizeof(length);
                     offset += sizeof(length) + length + 1;
                 }
+                // The line for the trace. Commands in a procedure or a loop's body keep the line
+                // of the command they're in.
+                if (tcl->trace != NULL && tcl->script != NULL && tcl->text == tcl->script) {
+                    tcl->traceLine = MicroTCL_LineOf(tcl, start);
+                }
                 result = MicroTCL_Invoke(tcl, count, argv);
                 if (argv != few) {
                     MICROTCL_FREE(argv);
@@ -1876,11 +2105,8 @@ static TCL_Result MicroTCL_EvalScript(TCL* tcl, const char* script, int nested, 
         if (result != TCL_OK) {
             // The line of the failing command, within the script given to TCL_Eval().
             if (result == TCL_ERROR && tcl->errorLine == 0 && tcl->script != NULL && tcl->text == tcl->script) {
-                int line = 1;
-                for (const char* c = tcl->script; c < start; c++) {
-                    line += (*c == '\n') ? 1 : 0;
-                }
-                tcl->errorLine = line;
+                tcl->errorLine = MicroTCL_LineOf(tcl, start);
+                MicroTCL_SetErrorName(tcl, tcl->scriptName);
             }
             break;
         }
@@ -1895,21 +2121,161 @@ static TCL_Result MicroTCL_EvalScript(TCL* tcl, const char* script, int nested, 
     return result;
 }
 
+#ifndef MICROTCL_NO_IS_COMPLETE
+/* Completeness, which follows Tcl's parsing rules without evaluating anything. */
+
+static int MicroTCL_ScanScript(const char** text, int nested);
+
+static int MicroTCL_ScanWordEnd(char c, int nested) {
+    return c == '\0' || MicroTCL_IsSpace(c) || c == '\n' || c == ';' || (nested && c == ']');
+}
+
+/* Skips a word, returning 0 if the script ends before the word does. */
+static int MicroTCL_ScanWord(const char** text, int nested) {
+    const char* p = *text;
+    if (*p == '{') {
+        int depth = 1;
+        for (p++; depth > 0; p++) {
+            if (*p == '\0') {
+                return 0;
+            }
+            if (*p == '\\') {
+                if (*++p == '\0') {
+                    return 0;
+                }
+            }
+            else if (*p == '{') {
+                depth++;
+            }
+            else if (*p == '}') {
+                depth--;
+            }
+        }
+        *text = p;
+        return 1;
+    }
+
+    int quoted = *p == '"';
+    if (quoted) {
+        p++;
+    }
+    for (;;) {
+        if (quoted ? *p == '"' : MicroTCL_ScanWordEnd(*p, nested)) {
+            break;
+        }
+        if (*p == '\0') {
+            return 0;
+        }
+        if (*p == '\\') {
+            if (*++p == '\0') {
+                return 0;
+            }
+            p++;
+        }
+        else if (*p == '[') {
+            p++;
+            if (!MicroTCL_ScanScript(&p, 1)) {
+                return 0;
+            }
+        }
+        else {
+            p++;
+        }
+    }
+    *text = quoted ? p + 1 : p;
+    return 1;
+}
+
+/* Skips the commands of a script, or of a [command substitution] up to its ]. */
+static int MicroTCL_ScanScript(const char** text, int nested) {
+    const char* p = *text;
+    for (;;) {
+        while (MicroTCL_IsSpace(*p) || *p == '\n' || *p == ';') {
+            p++;
+        }
+        if (*p == '\\') {
+            if (p[1] == '\0') {
+                return 0;
+            }
+            if (p[1] == '\n') {
+                p += 2;
+                continue;
+            }
+        }
+        if (*p == '\0') {
+            return !nested;
+        }
+        if (nested && *p == ']') {
+            *text = p + 1;
+            return 1;
+        }
+        if (*p == '#') {
+            while (*p != '\0' && *p != '\n') {
+                if (*p == '\\' && *++p == '\0') {
+                    return 0;
+                }
+                p++;
+            }
+            continue;
+        }
+        for (;;) {
+            while (MicroTCL_IsSpace(*p)) {
+                p++;
+            }
+            if (*p == '\\' && p[1] == '\n') {
+                p += 2;
+                continue;
+            }
+            if (*p == '\\' && p[1] == '\0') {
+                return 0;
+            }
+            if (*p == '\0' || *p == '\n' || *p == ';' || (nested && *p == ']')) {
+                break;
+            }
+            if (!MicroTCL_ScanWord(&p, nested)) {
+                return 0;
+            }
+        }
+    }
+}
+
+MICROTCL_API int TCL_IsComplete(const char* script) {
+    return (script != NULL) ? MicroTCL_ScanScript(&script, 0) : 0;
+}
+#endif
+
 MICROTCL_API TCL_Result TCL_Eval(TCL* tcl, const char* script) {
+    return TCL_EvalNamed(tcl, script, NULL);
+}
+
+MICROTCL_API TCL_Result TCL_EvalNamed(TCL* tcl, const char* script, const char* name) {
     if (tcl == NULL || script == NULL) {
         return TCL_ERROR;
     }
 
-    // Each evaluation tracks the line in its own script. When a command evaluates another script,
-    // like a source command, an error in it keeps its line from that script.
+    // Each evaluation tracks the lines of its own script. When a command evaluates another script,
+    // like a source command, and passes on its error, the error keeps its line from that script.
     const char* outerScript = tcl->script;
+    const char* outerName = tcl->scriptName;
+    const char* outerPlace = tcl->linePlace;
+    int outerNumber = tcl->lineNumber;
+    int outerTraceLine = tcl->traceLine;
     if (tcl->depth == 0) {
         tcl->commandCount = 0;
     }
     tcl->script = script;
+    tcl->scriptName = name;
+    tcl->linePlace = script;
+    tcl->lineNumber = 1;
+    tcl->traceLine = 1;
     tcl->errorLine = 0;
+    MicroTCL_SetErrorName(tcl, NULL);
     TCL_Result result = MicroTCL_EvalScript(tcl, script, 0, NULL);
     tcl->script = outerScript;
+    tcl->scriptName = outerName;
+    tcl->linePlace = outerPlace;
+    tcl->lineNumber = outerNumber;
+    tcl->traceLine = outerTraceLine;
     if (tcl->depth == 0) {
         if (result == TCL_RETURN) {
             result = TCL_OK;
@@ -2278,6 +2644,13 @@ MICROTCL_API TCL_Result TCL_WrongArgs(TCL* tcl, const char* usage) {
     return TCL_Error(tcl, "wrong # args: should be \"%s\"", (usage != NULL) ? usage : "");
 }
 
+MICROTCL_API TCL_Result TCL_CheckArgs(TCL* tcl, int argc, int minimum, int maximum, const char* usage) {
+    if (argc - 1 < minimum || (maximum >= 0 && argc - 1 > maximum)) {
+        return TCL_WrongArgs(tcl, usage);
+    }
+    return TCL_OK;
+}
+
 /* Lists */
 
 /*
@@ -2506,9 +2879,10 @@ MICROTCL_API char* TCL_MergeList(int count, const char* const* items) {
     return MicroTCL_MergeList(NULL, count, items);
 }
 
-#ifndef MICROTCL_NO_LISTS
-/* Sets the result to a list of the strings. */
-static TCL_Result MicroTCL_SetResultList(TCL* tcl, int count, const char* const* items) {
+MICROTCL_API TCL_Result TCL_SetResultList(TCL* tcl, int count, const char* const* items) {
+    if (tcl == NULL) {
+        return TCL_ERROR;
+    }
     char* list = MicroTCL_MergeList(tcl, count, items);
     if (list == NULL) {
         return MicroTCL_OutOfMemory(tcl);
@@ -2517,7 +2891,6 @@ static TCL_Result MicroTCL_SetResultList(TCL* tcl, int count, const char* const*
     MICROTCL_FREE(list);
     return result;
 }
-#endif
 
 #if !defined(MICROTCL_NO_LISTS) || !defined(MICROTCL_NO_STRING)
 /* Parses an index into something of the given length, like 2, end or end-1. */
@@ -4080,6 +4453,9 @@ static TCL_Result MicroTCL_CmdCatch(TCL* tcl, int argc, const char* argv[], void
         return TCL_WrongArgs(tcl, "catch script ?resultVarName?");
     }
     TCL_Result code = MicroTCL_EvalScript(tcl, argv[1], 0, NULL);
+    if (code == TCL_STOP) {
+        return TCL_STOP;
+    }
     if (MicroTCL_LimitExceeded(tcl)) {
         // Otherwise a script could catch being stopped, and look like it finished.
         return TCL_Error(tcl, "command count limit exceeded");
@@ -4551,7 +4927,7 @@ static TCL_Result MicroTCL_CmdGets(TCL* tcl, int argc, const char* argv[], void*
 
 static TCL_Result MicroTCL_CmdList(TCL* tcl, int argc, const char* argv[], void* userdata) {
     (void)userdata;
-    return MicroTCL_SetResultList(tcl, argc - 1, argv + 1);
+    return TCL_SetResultList(tcl, argc - 1, argv + 1);
 }
 
 static TCL_Result MicroTCL_CmdLlength(TCL* tcl, int argc, const char* argv[], void* userdata) {
@@ -4609,7 +4985,7 @@ static TCL_Result MicroTCL_CmdLrange(TCL* tcl, int argc, const char* argv[], voi
     if (result == TCL_OK) {
         first = (first < 0) ? 0 : first;
         last = (last >= count) ? count - 1 : last;
-        result = (first > last) ? TCL_SetResult(tcl, "") : MicroTCL_SetResultList(tcl, (int)(last - first + 1), (const char* const*)items + first);
+        result = (first > last) ? TCL_SetResult(tcl, "") : TCL_SetResultList(tcl, (int)(last - first + 1), (const char* const*)items + first);
     }
     MICROTCL_FREE(items);
     return result;
@@ -4632,7 +5008,7 @@ static TCL_Result MicroTCL_CmdLassign(TCL* tcl, int argc, const char* argv[], vo
         result = TCL_SetVar(tcl, argv[i + 2], (i < count) ? items[i] : "");
     }
     if (result == TCL_OK) {
-        result = (i < count) ? MicroTCL_SetResultList(tcl, count - i, (const char* const*)items + i) : TCL_SetResult(tcl, "");
+        result = (i < count) ? TCL_SetResultList(tcl, count - i, (const char* const*)items + i) : TCL_SetResult(tcl, "");
     }
     MICROTCL_FREE(items);
     return result;
@@ -4922,77 +5298,79 @@ MICROTCL_API TCL* TCL_Init(void) {
     tcl->commandLimit = 0;
     tcl->commandCount = 0;
     tcl->script = NULL;
+    tcl->scriptName = NULL;
     tcl->text = NULL;
+    tcl->linePlace = NULL;
+    tcl->lineNumber = 1;
     tcl->errorLine = 0;
+    tcl->errorName = NULL;
+    tcl->trace = NULL;
+    tcl->traceUserData = NULL;
+    tcl->traceLine = 0;
     tcl->output = MicroTCL_DefaultOutput;
     tcl->outputUserData = NULL;
     tcl->input = MicroTCL_DefaultInput;
     tcl->inputUserData = NULL;
     tcl->userdata = NULL;
 
-    static const struct {
-        const char* name;
-        TCL_CommandFunc func;
-    } commands[] = {
-        {"append", MicroTCL_CmdAppend},
-        {"break", MicroTCL_CmdBreak},
-        {"catch", MicroTCL_CmdCatch},
+    static const TCL_CommandDef commands[] = {
+        {"append", MicroTCL_CmdAppend, NULL},
+        {"break", MicroTCL_CmdBreak, NULL},
+        {"catch", MicroTCL_CmdCatch, NULL},
 #ifndef MICROTCL_NO_LISTS
-        {"concat", MicroTCL_CmdConcat},
+        {"concat", MicroTCL_CmdConcat, NULL},
 #endif
-        {"continue", MicroTCL_CmdBreak},
-        {"error", MicroTCL_CmdError},
-        {"eval", MicroTCL_CmdEval},
-        {"expr", MicroTCL_CmdExpr},
-        {"for", MicroTCL_CmdFor},
-        {"foreach", MicroTCL_CmdForeach},
+        {"continue", MicroTCL_CmdBreak, NULL},
+        {"error", MicroTCL_CmdError, NULL},
+        {"eval", MicroTCL_CmdEval, NULL},
+        {"expr", MicroTCL_CmdExpr, NULL},
+        {"for", MicroTCL_CmdFor, NULL},
+        {"foreach", MicroTCL_CmdForeach, NULL},
 #ifndef MICROTCL_NO_FORMAT
-        {"format", MicroTCL_CmdFormat},
+        {"format", MicroTCL_CmdFormat, NULL},
 #endif
-        {"gets", MicroTCL_CmdGets},
-        {"global", MicroTCL_CmdGlobal},
-        {"if", MicroTCL_CmdIf},
-        {"incr", MicroTCL_CmdIncr},
-        {"info", MicroTCL_CmdInfo},
+        {"gets", MicroTCL_CmdGets, NULL},
+        {"global", MicroTCL_CmdGlobal, NULL},
+        {"if", MicroTCL_CmdIf, NULL},
+        {"incr", MicroTCL_CmdIncr, NULL},
+        {"info", MicroTCL_CmdInfo, NULL},
 #ifndef MICROTCL_NO_LISTS
-        {"join", MicroTCL_CmdJoin},
-#endif
-#ifndef MICROTCL_NO_LISTS
-        {"lappend", MicroTCL_CmdLappend},
+        {"join", MicroTCL_CmdJoin, NULL},
 #endif
 #ifndef MICROTCL_NO_LISTS
-        {"lassign", MicroTCL_CmdLassign},
+        {"lappend", MicroTCL_CmdLappend, NULL},
 #endif
 #ifndef MICROTCL_NO_LISTS
-        {"lindex", MicroTCL_CmdLindex},
+        {"lassign", MicroTCL_CmdLassign, NULL},
 #endif
 #ifndef MICROTCL_NO_LISTS
-        {"list", MicroTCL_CmdList},
+        {"lindex", MicroTCL_CmdLindex, NULL},
 #endif
 #ifndef MICROTCL_NO_LISTS
-        {"llength", MicroTCL_CmdLlength},
+        {"list", MicroTCL_CmdList, NULL},
 #endif
 #ifndef MICROTCL_NO_LISTS
-        {"lrange", MicroTCL_CmdLrange},
+        {"llength", MicroTCL_CmdLlength, NULL},
 #endif
-        {"proc", MicroTCL_CmdProc},
-        {"puts", MicroTCL_CmdPuts},
-        {"return", MicroTCL_CmdReturn},
-        {"set", MicroTCL_CmdSet},
 #ifndef MICROTCL_NO_LISTS
-        {"split", MicroTCL_CmdSplit},
+        {"lrange", MicroTCL_CmdLrange, NULL},
+#endif
+        {"proc", MicroTCL_CmdProc, NULL},
+        {"puts", MicroTCL_CmdPuts, NULL},
+        {"return", MicroTCL_CmdReturn, NULL},
+        {"set", MicroTCL_CmdSet, NULL},
+#ifndef MICROTCL_NO_LISTS
+        {"split", MicroTCL_CmdSplit, NULL},
 #endif
 #ifndef MICROTCL_NO_STRING
-        {"string", MicroTCL_CmdString},
+        {"string", MicroTCL_CmdString, NULL},
 #endif
-        {"unset", MicroTCL_CmdUnset},
-        {"while", MicroTCL_CmdWhile},
+        {"unset", MicroTCL_CmdUnset, NULL},
+        {"while", MicroTCL_CmdWhile, NULL},
     };
-    for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
-        if (TCL_CreateCommand(tcl, commands[i].name, commands[i].func, NULL, NULL) != TCL_OK) {
-            TCL_Quit(tcl);
-            return NULL;
-        }
+    if (TCL_CreateCommands(tcl, commands, (int)(sizeof(commands) / sizeof(commands[0]))) != TCL_OK) {
+        TCL_Quit(tcl);
+        return NULL;
     }
     return tcl;
 }
@@ -5006,6 +5384,7 @@ MICROTCL_API void TCL_Quit(TCL* tcl) {
     }
     MicroTCL_FreeVars(&tcl->global);
     MicroTCL_StringFree(&tcl->result);
+    MICROTCL_FREE(tcl->errorName);
     MICROTCL_FREE(tcl);
 }
 

@@ -10,11 +10,7 @@ target_link_libraries(MicroTCL_test_custom PRIVATE MicroTCL)
 add_executable(MicroTCL_test_minimal MicroTCL_test_minimal.c)
 target_link_libraries(MicroTCL_test_minimal PRIVATE MicroTCL)
 
-# tclsh_test, for how tclsh knows when a command is complete.
-add_executable(tclsh_test tclsh_test.c)
-target_link_libraries(tclsh_test PRIVATE MicroTCL)
-
-foreach(test MicroTCL_test MicroTCL_test_custom MicroTCL_test_minimal tclsh_test)
+foreach(test MicroTCL_test MicroTCL_test_custom MicroTCL_test_minimal)
     set_target_properties(${test} PROPERTIES
         C_STANDARD 99
         C_STANDARD_REQUIRED ON
@@ -81,3 +77,11 @@ if (MICROTCL_BUILD_TCLSH)
     )
 endif()
 
+
+# The embedding example, which shows the API, still does what it says.
+if (MICROTCL_BUILD_EXAMPLES)
+    add_test(NAME embed COMMAND embed)
+    set_tests_properties(embed PROPERTIES PASS_REGULAR_EXPRESSION
+        "^walk.tcl:\n  ok: 2 1\njump.tcl:\n  jump.tcl:2: can only move one step at a time, not 2 0\ndone.tcl:\n  stopped\nforever.tcl:\n  forever.tcl:1: command count limit exceeded\nThe player is at 3 1, after 4 moves.\n$"
+    )
+endif()

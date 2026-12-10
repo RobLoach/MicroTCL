@@ -732,6 +732,128 @@ static void test_commands(TCL* tcl) {
     CHECK(TCL_ParseFloat(tcl, "abc", &single) == TCL_ERROR);
 }
 
+/* Evaluates a script with a name, passing on its error, like a command that runs a file. */
+static TCL_Result test_source(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    if (TCL_CheckArgs(tcl, argc, 2, 2, "source name script") != TCL_OK) {
+        return TCL_ERROR;
+    }
+    return TCL_EvalNamed(tcl, argv[2], argv[1]);
+}
+
+/* Evaluates a script, failing with an error of its own when it fails. */
+static TCL_Result test_wrap(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)argc;
+    (void)userdata;
+    if (TCL_Eval(tcl, argv[1]) != TCL_OK) {
+        return TCL_Error(tcl, "wrapped: %s", TCL_GetResult(tcl));
+    }
+    return TCL_OK;
+}
+
+static TCL_Result test_stop(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)argc;
+    (void)argv;
+    (void)userdata;
+    return TCL_Stop(tcl);
+}
+
+static TCL_Result test_pair(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)argc;
+    (void)userdata;
+    return TCL_SetResultList(tcl, 2, argv + 1);
+}
+
+/* What the trace saw, like "steps.tcl:2:puts|". */
+static char traced[256];
+
+static TCL_Result test_trace(TCL* tcl, const char* name, int line, int argc, const char* argv[], void* userdata) {
+    (void)tcl;
+    (void)argc;
+    size_t used = strlen(traced);
+    snprintf(traced + used, sizeof(traced) - used, "%s:%d:%s|", (name != NULL) ? name : "-", line, argv[0]);
+    // Stops at a command called halt, like a debugger's breakpoint.
+    if (userdata != NULL && strcmp(argv[0], "halt") == 0) {
+        return TCL_Stop(tcl);
+    }
+    return TCL_OK;
+}
+
+static void test_integration(TCL* tcl) {
+    // TCL_CheckArgs()
+    CHECK(TCL_CheckArgs(tcl, 2, 1, 2, "greet name ?greeting?") == TCL_OK);
+    CHECK(TCL_CheckArgs(tcl, 3, 1, 2, "greet name ?greeting?") == TCL_OK);
+    CHECK(TCL_CheckArgs(tcl, 1, 1, 2, "greet name ?greeting?") == TCL_ERROR);
+    CHECK(strcmp(TCL_GetResult(tcl), "wrong # args: should be \"greet name ?greeting?\"") == 0);
+    CHECK(TCL_CheckArgs(tcl, 4, 1, 2, "greet name ?greeting?") == TCL_ERROR);
+    CHECK(TCL_CheckArgs(tcl, 100, 0, -1, "any ?arg ...?") == TCL_OK);
+
+    // TCL_CreateCommands(), and TCL_SetResultList() quoting what needs it.
+    static const TCL_CommandDef commands[] = {
+        {"source", test_source, NULL},
+        {"wrap", test_wrap, NULL},
+        {"stop", test_stop, NULL},
+        {"pair", test_pair, NULL},
+    };
+    CHECK(TCL_CreateCommands(tcl, commands, 4) == TCL_OK);
+    EVAL("pair a {b c}", "a {b c}");
+    EVAL("lindex [pair a {b c}] 1", "b c");
+
+    // Names: an error passed on keeps the name and line of the script it's in, and an error of a
+    // command's own is on the command's line.
+    CHECK(TCL_EvalNamed(tcl, "set a 1\nnope", "main.tcl") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 2 && TCL_GetErrorName(tcl) != NULL && strcmp(TCL_GetErrorName(tcl), "main.tcl") == 0);
+    CHECK(TCL_EvalNamed(tcl, "set a 1\nsource inner.tcl {set b 2\n\nnope}", "main.tcl") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 3 && TCL_GetErrorName(tcl) != NULL && strcmp(TCL_GetErrorName(tcl), "inner.tcl") == 0);
+    CHECK(TCL_EvalNamed(tcl, "set a 1\n\nwrap {set b 2\nnope}", "main.tcl") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 3 && TCL_GetErrorName(tcl) != NULL && strcmp(TCL_GetErrorName(tcl), "main.tcl") == 0);
+    CHECK(strcmp(TCL_GetResult(tcl), "wrapped: invalid command name \"nope\"") == 0);
+    CHECK(TCL_Eval(tcl, "nope") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 1 && TCL_GetErrorName(tcl) == NULL);
+    CHECK(TCL_EvalNamed(tcl, "set a 1", "main.tcl") == TCL_OK);
+    CHECK(TCL_GetErrorLine(tcl) == 0 && TCL_GetErrorName(tcl) == NULL);
+
+    // TCL_Stop() can't be caught, by catch, a loop or a procedure, and evaluating again works.
+    CHECK(TCL_Eval(tcl, "set stopped 0\ncatch {stop}\nset stopped 1") == TCL_STOP);
+    CHECK(strcmp(TCL_GetVar(tcl, "stopped"), "0") == 0);
+    CHECK(TCL_Eval(tcl, "proc p {} {while 1 {foreach x {1 2} {catch {stop}}}}; p; set stopped 2") == TCL_STOP);
+    CHECK(strcmp(TCL_GetVar(tcl, "stopped"), "0") == 0);
+    CHECK(TCL_Eval(tcl, "source inner.tcl {stop}; set stopped 3") == TCL_STOP);
+    CHECK(TCL_EvalExpr(tcl, "[stop] + 1") == TCL_STOP);
+    EVAL("set stopped 4", "4");
+
+    // The trace, with the name and line of each command, or of the command it's within.
+    traced[0] = '\0';
+    TCL_SetTrace(tcl, test_trace, NULL);
+    CHECK(TCL_EvalNamed(tcl, "set a 1\nforeach x {1 2} {\n  set y $x\n}\nsource inner.tcl {\nset z 3}", "steps.tcl") == TCL_OK);
+    CHECK(strcmp(traced, "steps.tcl:1:set|steps.tcl:2:foreach|steps.tcl:2:set|steps.tcl:2:set|steps.tcl:5:source|inner.tcl:2:set|") == 0);
+    traced[0] = '\0';
+    TCL_SetTrace(tcl, test_trace, &traced);
+    CHECK(TCL_Eval(tcl, "set a 1\nhalt\nset a 2") == TCL_STOP);
+    CHECK(strcmp(traced, "-:1:set|-:2:halt|") == 0);
+    TCL_SetTrace(tcl, NULL, NULL);
+    EVAL("set a", "1");
+
+    CHECK(TCL_DeleteCommand(tcl, "source") && TCL_DeleteCommand(tcl, "wrap") && TCL_DeleteCommand(tcl, "stop") && TCL_DeleteCommand(tcl, "pair"));
+
+#ifndef MICROTCL_NO_IS_COMPLETE
+    // Completeness, for a shell.
+    CHECK(TCL_IsComplete("set x 1"));
+    CHECK(TCL_IsComplete(""));
+    CHECK(TCL_IsComplete("proc f {} {\n  return 1\n}"));
+    CHECK(!TCL_IsComplete("proc f {} {\n  return 1"));
+    CHECK(!TCL_IsComplete("set x [list a"));
+    CHECK(!TCL_IsComplete("set x \"abc"));
+    CHECK(!TCL_IsComplete("set x \"a[list b\""));
+    CHECK(!TCL_IsComplete("set x 1 \\"));
+    CHECK(TCL_IsComplete("set x {a\\}b}"));
+    CHECK(TCL_IsComplete("# a comment {"));
+    CHECK(!TCL_IsComplete("# a comment \\"));
+    CHECK(TCL_IsComplete("set x \"[list {a b}]\""));
+    CHECK(!TCL_IsComplete(NULL));
+#endif
+}
+
 /* Runs everything, which is also run while memory runs out at each point. */
 static void test_all(TCL* tcl) {
     test_parsing(tcl);
@@ -744,6 +866,7 @@ static void test_all(TCL* tcl) {
     test_format(tcl);
     test_variables(tcl);
     test_commands(tcl);
+    test_integration(tcl);
 }
 
 /* Runs a script that touches most of the interpreter, while allocation n fails. */

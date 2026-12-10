@@ -50,3 +50,11 @@ jobs:
             -Wall -Wextra -Wpedantic -Werror -Wconversion -Wsign-conversion -o tclsh_sanitize bin/tclsh.c
           ./tclsh_sanitize test/tclsh_test.tcl a b c || test $? -eq 3
           printf 'proc f {} {\n  return 7\n}\nputs [f]\n' | ./tclsh_sanitize
+
+      # The embedding example, which uses most of the API for commands.
+      - name: Example
+        run: |
+          gcc -std=c99 -g -O0 -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -Wall -Wextra -Wpedantic -Werror -Wconversion -Wsign-conversion -o embed_sanitize examples/embed.c
+          ASAN_OPTIONS=detect_leaks=1 ./embed_sanitize
+          ASAN_OPTIONS=detect_leaks=1 ./embed_sanitize --trace

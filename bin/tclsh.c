@@ -18,137 +18,10 @@
 #define MICROTCL_IMPLEMENTATION
 #include "../MicroTCL.h"
 
-/* Completeness, which follows Tcl's parsing rules without evaluating anything. */
-
-static int ScanScript(const char** text, int nested);
-
-static int IsSpace(char c) {
-    return c == ' ' || c == '\t' || c == '\r' || c == '\v' || c == '\f';
-}
-
-static int IsWordEnd(char c, int nested) {
-    return c == '\0' || IsSpace(c) || c == '\n' || c == ';' || (nested && c == ']');
-}
-
-/* Skips a word, returning 0 if the script ends before the word does. */
-static int ScanWord(const char** text, int nested) {
-    const char* p = *text;
-    if (*p == '{') {
-        int depth = 1;
-        for (p++; depth > 0; p++) {
-            if (*p == '\0') {
-                return 0;
-            }
-            if (*p == '\\') {
-                if (*++p == '\0') {
-                    return 0;
-                }
-            }
-            else if (*p == '{') {
-                depth++;
-            }
-            else if (*p == '}') {
-                depth--;
-            }
-        }
-        *text = p;
-        return 1;
-    }
-
-    int quoted = *p == '"';
-    if (quoted) {
-        p++;
-    }
-    for (;;) {
-        if (quoted ? *p == '"' : IsWordEnd(*p, nested)) {
-            break;
-        }
-        if (*p == '\0') {
-            return 0;
-        }
-        if (*p == '\\') {
-            if (*++p == '\0') {
-                return 0;
-            }
-            p++;
-        }
-        else if (*p == '[') {
-            p++;
-            if (!ScanScript(&p, 1)) {
-                return 0;
-            }
-        }
-        else {
-            p++;
-        }
-    }
-    *text = quoted ? p + 1 : p;
-    return 1;
-}
-
-/* Skips the commands of a script, or of a [command substitution] up to its ]. */
-static int ScanScript(const char** text, int nested) {
-    const char* p = *text;
-    for (;;) {
-        while (IsSpace(*p) || *p == '\n' || *p == ';') {
-            p++;
-        }
-        if (*p == '\\') {
-            if (p[1] == '\0') {
-                return 0;
-            }
-            if (p[1] == '\n') {
-                p += 2;
-                continue;
-            }
-        }
-        if (*p == '\0') {
-            return !nested;
-        }
-        if (nested && *p == ']') {
-            *text = p + 1;
-            return 1;
-        }
-        if (*p == '#') {
-            while (*p != '\0' && *p != '\n') {
-                if (*p == '\\' && *++p == '\0') {
-                    return 0;
-                }
-                p++;
-            }
-            continue;
-        }
-        for (;;) {
-            while (IsSpace(*p)) {
-                p++;
-            }
-            if (*p == '\\' && p[1] == '\n') {
-                p += 2;
-                continue;
-            }
-            if (*p == '\\' && p[1] == '\0') {
-                return 0;
-            }
-            if (*p == '\0' || *p == '\n' || *p == ';' || (nested && *p == ']')) {
-                break;
-            }
-            if (!ScanWord(&p, nested)) {
-                return 0;
-            }
-        }
-    }
-}
-
-/*
- * Whether a script is complete, with its braces, brackets and quotes closed, and not ending with a
- * backslash, so the shell knows when to stop reading lines.
- */
-static int IsComplete(const char* script) {
-    return ScanScript(&script, 0);
-}
-
-#ifndef TCLSH_NO_MAIN
 static TCL* tcl = NULL;
+
+/* The code given to exit, once it's stopped the script. */
+static int exitCode = 0;
 
 /* exit ?returnCode? */
 static TCL_Result Exit(TCL* tcl, int argc, const char* argv[], void* userdata) {
@@ -161,11 +34,8 @@ static TCL_Result Exit(TCL* tcl, int argc, const char* argv[], void* userdata) {
         return TCL_ERROR;
     }
     // A non-zero code that would be cut down to 0 by POSIX, like 256, is 1 instead.
-    if (code != 0 && code % 256 == 0) {
-        code = 1;
-    }
-    fflush(stdout);
-    exit(code);
+    exitCode = (code != 0 && code % 256 == 0) ? 1 : code;
+    return TCL_Stop(tcl);
 }
 
 /* Reads a whole file or stream into memory, to free with free(). */
@@ -193,12 +63,16 @@ static char* ReadAll(FILE* file) {
     return text;
 }
 
-/* Runs a whole script, reporting where an error is. */
+/* Runs a whole script, reporting where an error is, and returning the exit code. */
 static int RunScript(const char* name, const char* script) {
-    if (TCL_Eval(tcl, script) != TCL_OK) {
+    TCL_Result result = TCL_EvalNamed(tcl, script, name);
+    if (result == TCL_STOP) {
+        return exitCode;
+    }
+    if (result != TCL_OK) {
         // Flushed first, so that the error comes after the output before it.
         fflush(stdout);
-        fprintf(stderr, "%s:%d: %s\n", name, TCL_GetErrorLine(tcl), TCL_GetResult(tcl));
+        fprintf(stderr, "%s:%d: %s\n", TCL_GetErrorName(tcl), TCL_GetErrorLine(tcl), TCL_GetResult(tcl));
         return 1;
     }
     return 0;
@@ -272,11 +146,16 @@ static int Interactive(void) {
             fputs("\n", stdout);
             break;
         }
-        if (!IsComplete(command)) {
+        if (!TCL_IsComplete(command)) {
             continue;
         }
 
-        if (TCL_Eval(tcl, command) == TCL_OK) {
+        TCL_Result evaluated = TCL_Eval(tcl, command);
+        if (evaluated == TCL_STOP) {
+            result = exitCode;
+            break;
+        }
+        if (evaluated == TCL_OK) {
             if (TCL_GetResult(tcl)[0] != '\0') {
                 printf("%s\n", TCL_GetResult(tcl));
             }
@@ -360,4 +239,3 @@ int main(int argc, char* argv[]) {
     TCL_Quit(tcl);
     return result;
 }
-#endif // TCLSH_NO_MAIN
