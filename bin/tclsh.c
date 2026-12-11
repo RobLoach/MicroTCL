@@ -6,8 +6,9 @@
  *   tclsh file.tcl ?arg ...? Run a script.
  *
  * Sets tcl_interactive to 1 in the interactive shell, and 0 otherwise, like Tcl's tclsh. Adds the
- * exit command, which ends the shell with an optional exit code. Exit codes are cut down to their
- * lowest byte by POSIX, like Tcl's tclsh, but a non-zero one that would become 0 is 1 instead.
+ * help command, which lists the available commands, and the exit command, which ends the shell
+ * with an optional exit code. Exit codes are cut down to their lowest byte by POSIX, like Tcl's
+ * tclsh, but a non-zero one that would become 0 is 1 instead.
  */
 #include <errno.h>
 #include <limits.h>
@@ -36,6 +37,16 @@ static TCL_Result Exit(TCL* tcl, int argc, const char* argv[], void* userdata) {
     // A non-zero code that would be cut down to 0 by POSIX, like 256, is 1 instead.
     exitCode = (code != 0 && code % 256 == 0) ? 1 : code;
     return TCL_Stop(tcl);
+}
+
+/* help, returning the available commands in order. */
+static TCL_Result Help(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)argv;
+    (void)userdata;
+    if (argc != 1) {
+        return TCL_WrongArgs(tcl, "help");
+    }
+    return TCL_Eval(tcl, "lsort [info commands]");
 }
 
 /* Reads a whole file or stream into memory, to free with free(). */
@@ -198,6 +209,7 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     TCL_CreateCommand(tcl, "exit", Exit, NULL, NULL);
+    TCL_CreateCommand(tcl, "help", Help, NULL, NULL);
 
     // argv0, argv and argc, like Tcl's tclsh.
     TCL_SetVar(tcl, "argv0", (argc > 1) ? argv[1] : argv[0]);
