@@ -272,6 +272,22 @@ if (!loadLink()) {
     load(examples[0]);
 }
 
+// The commands, in a modal rather than leaving the page. The page doesn't scroll behind it, and
+// clicking outside of it closes it.
+const commands = document.getElementById('commands');
+document.getElementById('commands-open').addEventListener('click', (event) => {
+    event.preventDefault();
+    document.documentElement.classList.add('modal-is-open');
+    commands.showModal();
+});
+document.getElementById('commands-close').addEventListener('click', () => commands.close());
+commands.addEventListener('click', (event) => {
+    if (event.target === commands) {
+        commands.close();
+    }
+});
+commands.addEventListener('close', () => document.documentElement.classList.remove('modal-is-open'));
+
 // MicroTCL's version, from tclsh itself, for the footer.
 const versionWorker = new Worker('worker.js', { type: 'module' });
 versionWorker.onmessage = (event) => {
