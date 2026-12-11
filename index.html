@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>MicroTCL Playground</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@rusticstack/pico-reforged@2/css/pico.min.css">
+    <style>
+        textarea, pre { font-family: var(--pico-font-family-monospace); font-size: 0.9rem; tab-size: 4; }
+        #script { min-height: 22rem; }
+        #output { min-height: 8rem; max-height: 30rem; overflow: auto; padding: var(--pico-spacing); white-space: pre-wrap; }
+        #output .stderr { color: var(--pico-del-color); }
+        .toolbar { display: flex; gap: var(--pico-spacing); align-items: center; flex-wrap: wrap; margin-bottom: var(--pico-spacing); }
+        .toolbar > * { width: auto; margin-bottom: 0; }
+        #status { color: var(--pico-muted-color); }
+    </style>
+</head>
+<body>
+    <header class="container">
+        <nav>
+            <ul><li><strong>MicroTCL Playground</strong></li></ul>
+            <ul><li><a href="https://github.com/RobLoach/MicroTCL">GitHub</a></li></ul>
+        </nav>
+    </header>
+    <main class="container">
+        <div class="toolbar">
+            <button id="run">Run</button>
+            <button id="stop" class="secondary" disabled>Stop</button>
+            <select id="examples" aria-label="Examples"></select>
+            <button id="share" class="outline">Share</button>
+            <small id="status">Ctrl+Enter runs the script.</small>
+        </div>
+        <textarea id="script" spellcheck="false" aria-label="Script"></textarea>
+        <details>
+            <summary>Arguments and input</summary>
+            <label>Arguments, which are <code>$argv</code>
+                <input id="args" type="text" placeholder="one two three" spellcheck="false">
+            </label>
+            <label>Input, which <code>gets stdin</code> reads
+                <textarea id="input" rows="3" spellcheck="false"></textarea>
+            </label>
+        </details>
+        <pre id="output" aria-label="Output" aria-live="polite"></pre>
+    </main>
+    <footer class="container">
+        <small>Runs <a href="https://github.com/RobLoach/MicroTCL/blob/main/bin/tclsh.c">tclsh</a> in your browser with WebAssembly.</small>
+    </footer>
+    <script type="module" src="playground.js"></script>
+</body>
+</html>
