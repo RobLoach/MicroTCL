@@ -87,6 +87,7 @@ const char* TCL_GetErrorName(TCL* tcl);
 TCL_Result TCL_GetResultInt(TCL* tcl, int* value);
 int TCL_IsComplete(const char* script);
 void TCL_SetOutput(TCL* tcl, TCL_OutputFunc func, void* userdata);
+void TCL_SetErrorOutput(TCL* tcl, TCL_OutputFunc func, void* userdata);
 void TCL_SetTrace(TCL* tcl, TCL_TraceFunc func, void* userdata);
 
 // Variables
@@ -146,6 +147,7 @@ Define any of these before the implementation to use your own:
 #define MICROTCL_STRTOF(text, end) my_strtof(text, end)
 #define MICROTCL_FTOA(value, buffer, size) my_ftoa(value, buffer, size) // Writes a float, for C libraries without vsnprintf's %e
 #define MICROTCL_OUTPUT(text, length) my_write(text, length) // Where puts writes
+#define MICROTCL_ERROR_OUTPUT(text, length) my_write_error(text, length) // Where puts stderr writes
 #define MICROTCL_INPUT(buffer, size) my_read_line(buffer, size) // Where gets reads, returning the length
 #define MICROTCL_MAX_STRING 4096 // Stops a script using up the memory. Defaults to INT_MAX
 #define MICROTCL_API static // How the functions are declared
@@ -158,10 +160,12 @@ To have a smaller compilation, it's possible to use the following:
 ```c
 #define MICROTCL_NO_FLOAT          // Whole numbers only, without needing strtof()
 #define MICROTCL_NO_STRING         // No string command
+#define MICROTCL_NO_STRING_IS      // No string is
 #define MICROTCL_NO_LISTS          // No list commands, like lindex, lsort and split
+#define MICROTCL_NO_LIST_EXTRAS    // No lsearch, lsort, lreverse or lrepeat
+#define MICROTCL_NO_UPLEVEL        // No upvar or uplevel
 #define MICROTCL_NO_FORMAT         // No format command
 #define MICROTCL_NO_EXPR_FUNCTIONS // No expr functions, like abs() and round()
-#define MICROTCL_NO_IS_COMPLETE    // No TCL_IsComplete()
 #define MICROTCL_NO_MATH           // No expr math functions, like sqrt() and sin(), so no math.h or -lm
 #define MICROTCL_IMPLEMENTATION
 #include "MicroTCL.h"
@@ -169,14 +173,15 @@ To have a smaller compilation, it's possible to use the following:
 
 To leave out `stdio.h`, define either:
 
-- `MICROTCL_VSNPRINTF` and `MICROTCL_NO_STDIO`: `puts` is discarded and `gets` has no input, unless `TCL_SetOutput()` or `TCL_SetInput()` are used
-- `MICROTCL_VSNPRINTF`, `MICROTCL_OUTPUT` and `MICROTCL_INPUT`: `puts` and `gets` use yours
+- `MICROTCL_VSNPRINTF` and `MICROTCL_NO_STDIO`: `puts` is discarded and `gets` has no input, unless `TCL_SetOutput()` or `TCL_SetInput()` are used. `puts stderr` goes where `puts` does
+- `MICROTCL_VSNPRINTF`, `MICROTCL_OUTPUT`, `MICROTCL_ERROR_OUTPUT` and `MICROTCL_INPUT`: `puts` and `gets` use yours
 
 ## Differences from Tcl
 
 - Whole numbers are C `int`s, and wrap around rather than growing
 - Other numbers are `float`s, rather than `double`s, so they have about 7 significant digits
-- Strings are bytes, so `string length` counts bytes rather than characters, and `string is` classes, like `alpha`, are ASCII. `string is` has `-strict`, but not `-failindex`
+- Strings are bytes, so `string length` counts bytes rather than characters, and `string is` classes, like `alpha`, and `-nocase` are ASCII. `string is` has `-strict`, but not `-failindex`
+- The channels are `stdin`, `stdout` and `stderr`, without `open` or `close`
 - Arrays are variables named like `name(index)`, without the `array` command
 - `**` only takes whole exponents, though `pow()` takes any
 - `format`'s `l` size is accepted, but numbers are always `int`s

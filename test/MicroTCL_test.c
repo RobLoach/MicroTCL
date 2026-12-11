@@ -567,13 +567,29 @@ static void test_strings(TCL* tcl) {
     EVAL("string match {h?llo} hello", "1");
     EVAL("string match {[a-h]ello} hello", "1");
     EVAL("string match {*z*} hello", "0");
+
+    // Options, and the start of a subcommand, option or class when it's the only one it could be.
+    EVAL("list [string compare -nocase ABC abd] [string compare b a] [string compare -length 2 abc abd]", "-1 1 0");
+    EVAL("list [string equal -nocase -length 2 ABc abd] [string equal -length 0 a b] [string equal -length -1 a b]", "1 1 0");
+    EVAL("list [string match -nocase {A*[B-C]} abc] [string match -nocase {[a-c]} B] [string match {[a-c]} B]", "1 1 0");
+    EVAL("list [string first a abca 1] [string first a abca end-1] [string first a abca -5] [string first z abc 0]", "3 3 0 -1");
+    EVAL("list [string last a abca 2] [string last bc abcbc 3] [string last a abca -1] [string last a abca 10]", "0 1 -1 3");
+    EVAL("list [string len abc] [string comp -noc A a] [string is int 5] [string is int -s {}]", "3 0 1 0");
+    EVAL_ERROR("string t abc", "unknown or ambiguous subcommand \"t\": must be compare, equal, first, index, is, last, length, map, match, range, repeat, tolower, toupper, trim, trimleft, or trimright");
+    EVAL_ERROR("string compare -x a b", "bad option \"-x\": must be -nocase or -length");
+    EVAL_ERROR("string compare -length a b", "wrong # args: should be \"string compare ?-nocase? ?-length int? string1 string2\"");
+    EVAL_ERROR("string match -x a b", "bad option \"-x\": must be -nocase");
+    EVAL_ERROR("string first a", "wrong # args: should be \"string first needleString haystackString ?startIndex?\"");
+    EVAL_ERROR("string length", "wrong # args: should be \"string length string\"");
+    EVAL_ERROR("string is w 5", "ambiguous class \"w\": must be alnum, alpha, ascii, control, boolean, digit, double, entier, false, graph, integer, list, lower, print, punct, space, true, upper, wideinteger, wordchar, or xdigit");
+    EVAL_ERROR("string", "wrong # args: should be \"string subcommand ?arg ...?\"");
     EVAL("string match {a\\*b[c-e]?*} a*bdxyz", "1");
     EVAL("string match *a*a*a*a*a*a*a*a*a*b [string repeat a 60]", "0");
     EVAL("string match [string repeat *a 20000] [string repeat a 20000]", "1");
     EVAL("list [string length \"{\"] [string length a{b] [list \"a {b\"] [expr {0 && [string length \"]\"]}]", "1 3 {a\\ \\{b} 0");
     EVAL("string repeat ab 3", "ababab");
     EVAL("string repeat ab 0", "");
-    EVAL_ERROR("string bogus x", "unknown or ambiguous subcommand \"bogus\": must be compare, equal, first, index, is, last, length, map, match, range, repeat, tolower, toupper, trim, trimleft, or trimright, with its arguments");
+    EVAL_ERROR("string bogus x", "unknown or ambiguous subcommand \"bogus\": must be compare, equal, first, index, is, last, length, map, match, range, repeat, tolower, toupper, trim, trimleft, or trimright");
 
     // string map, trying the keys in order.
     EVAL("string map {a 1 b 2} abcab", "12c12");
@@ -696,6 +712,15 @@ static void test_commands(TCL* tcl) {
     CHECK(strcmp(output, "hello\na b!\n") == 0);
     TCL_SetOutput(tcl, NULL, NULL);
     EVAL("puts silent", "");
+
+    // puts stderr, through the error output function.
+    output[0] = '\0';
+    TCL_SetErrorOutput(tcl, test_output, NULL);
+    EVAL("puts stderr oops; puts -nonewline stderr !; puts not-error", "");
+    CHECK(strcmp(output, "oops\n!") == 0);
+    TCL_SetErrorOutput(tcl, NULL, NULL);
+    EVAL("puts stderr silent", "");
+    EVAL_ERROR("puts nowhere hello", "can not find channel named \"nowhere\"");
 
     // gets, through the input function, with a line longer than one read.
     char input[700] = "hello\nwindows\r\n\n";
@@ -1004,7 +1029,6 @@ static void test_integration(TCL* tcl) {
 
     CHECK(TCL_DeleteCommand(tcl, "source") && TCL_DeleteCommand(tcl, "wrap") && TCL_DeleteCommand(tcl, "stop") && TCL_DeleteCommand(tcl, "pair"));
 
-#ifndef MICROTCL_NO_IS_COMPLETE
     // Completeness, for a shell.
     CHECK(TCL_IsComplete("set x 1"));
     CHECK(TCL_IsComplete(""));
@@ -1027,7 +1051,6 @@ static void test_integration(TCL* tcl) {
         deep[10000 + i] = ']';
     }
     CHECK(TCL_IsComplete(deep));
-#endif
 }
 
 static void test_switch(TCL* tcl) {
@@ -1053,6 +1076,8 @@ static void test_info(TCL* tcl) {
     EVAL("expr {[llength [info commands]] > 30}", "1");
     EVAL("list [info complete {set x [}] [info complete {set x 1}]", "0 1");
     EVAL("set known 1; list [info exists known] [info exists unknown]", "1 0");
+    EVAL("list [info ex known] [info comm se?] [info compl {set x [}]", "1 set 0");
+    EVAL_ERROR("info c", "unknown or ambiguous subcommand \"c\": must be commands, complete, or exists");
     EVAL_ERROR("info complete", "wrong # args: should be \"info complete command\"");
     EVAL_ERROR("info exists a b", "wrong # args: should be \"info exists varName\"");
     EVAL_ERROR("info bogus", "unknown or ambiguous subcommand \"bogus\": must be commands, complete, or exists");
