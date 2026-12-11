@@ -1,4 +1,4 @@
-# Builds the web playground in examples/web, and publishes it to GitHub Pages with each release.
+# Builds the web playground in examples/web, and publishes it to the gh-pages branch with each release.
 name: Web
 
 on:
@@ -13,33 +13,24 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: web-${{ github.ref }}
-  cancel-in-progress: true
+  contents: write
 
 jobs:
-  build:
+  web:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: examples/web
     steps:
       - uses: actions/checkout@v4
       - uses: mymindstorm/setup-emsdk@v14
-      - name: Build
-        run: make -C examples/web
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/setup-node@v4
         with:
-          path: examples/web
-
-  deploy:
-    if: github.event_name != 'pull_request'
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
+          node-version: 22
+      - name: Build
+        run: |
+          npm ci
+          npm run build
+      - name: Deploy
+        if: github.event_name != 'pull_request'
+        run: npm run deploy -- --user "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
