@@ -490,6 +490,28 @@ static void test_lists(TCL* tcl) {
     EVAL_ERROR("llength {a {b}c}", "list element in braces followed by \"c\" instead of space");
     EVAL_ERROR("lindex {a} bogus", "bad index \"bogus\": must be integer?[+-]integer? or end?[+-]integer?");
 
+    EVAL("lsearch {apple banana cherry} b*", "1");
+    EVAL("lsearch -exact {a* b} a*", "0");
+    EVAL("lsearch {a b c} z", "-1");
+    EVAL("lsearch -all {a b a c} a", "0 2");
+    EVAL("lsearch -all -inline {a1 b a2} a*", "a1 a2");
+    EVAL("lsearch -all -not -inline {a b a c} a", "b c");
+    EVAL("lsearch -inline {a b} z", "");
+    EVAL_ERROR("lsearch -bogus {a} a", "bad option \"-bogus\": must be -all, -exact, -glob, -inline, or -not");
+    EVAL("lsort {c a b}", "a b c");
+    EVAL("lsort {10 9 100}", "10 100 9");
+    EVAL("lsort -integer {10 9 100}", "9 10 100");
+    EVAL("lsort -decreasing -integer {5 -3 0x10 2}", "0x10 5 2 -3");
+    EVAL("lsort -real {1.5 1.25 10}", "1.25 1.5 10");
+    EVAL("lsort -unique {b a b c a}", "a b c");
+    EVAL("lsort -integer -unique {01 1 2}", "1 2");
+    EVAL("lsort -nocase {B a b A}", "a A B b");
+    EVAL("lsort {{b c} a}", "a {b c}");
+    EVAL_ERROR("lsort -integer {1 x}", "expected integer but got \"x\"");
+    EVAL("lreverse {a {b c} d}", "d {b c} a");
+    EVAL("lrepeat 2 a {b c}", "a {b c} a {b c}");
+    EVAL("lrepeat 0 a", "");
+    EVAL_ERROR("lrepeat -1 a", "bad count \"-1\": must be integer >= 0");
     // TCL_SplitList() and TCL_MergeList() round trip.
     const char* items[] = {"a", "b c", "", "{", "x\"y", "#hash", "trailing\\"};
     char* list = TCL_MergeList(7, items);

@@ -68,7 +68,7 @@ Hello, World!
 | Procedures | `proc`, `return`, `upvar`, `uplevel` |
 | Evaluation | `eval`, `catch`, `error` |
 | Math | `expr`, with Tcl's operators, including `?:`, `eq`, `ne`, `in` and `ni`, and the functions `abs`, `bool`, `double`, `int`, `max`, `min`, `round`, `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log`, `log10`, `pow`, `floor`, `ceil`, `fmod` and `hypot` |
-| Lists | `list`, `llength`, `lindex`, `lrange`, `lappend`, `lassign`, `concat`, `join`, `split` |
+| Lists | `list`, `llength`, `lindex`, `lrange`, `lappend`, `lassign`, `lsearch`, `lsort`, `lreverse`, `lrepeat`, `concat`, `join`, `split` |
 | Strings | `string`, with `compare`, `equal`, `first`, `index`, `is`, `last`, `length`, `map`, `match`, `range`, `repeat`, `tolower`, `toupper`, `trim`, `trimleft` and `trimright` |
 | Formatting | `format`, like `sprintf()`, with flags, widths, precisions and `%n$` positions |
 | Input and Output | `puts`, `gets stdin` |
@@ -166,7 +166,7 @@ To have a smaller compilation, it's possible to use the following:
 ```c
 #define MICROTCL_NO_FLOAT          // Whole numbers only, without needing strtof()
 #define MICROTCL_NO_STRING         // No string command
-#define MICROTCL_NO_LISTS          // No list commands, like lindex and split
+#define MICROTCL_NO_LISTS          // No list commands, like lindex, lsort and split
 #define MICROTCL_NO_FORMAT         // No format command
 #define MICROTCL_NO_EXPR_FUNCTIONS // No expr functions, like abs() and round()
 #define MICROTCL_NO_IS_COMPLETE    // No TCL_IsComplete()
