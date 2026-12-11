@@ -209,6 +209,15 @@ puts [format "Greeted %d of them." $argc]
 ./build/tclsh # An interactive shell
 ```
 
+## Playground
+
+Try MicroTCL in your browser at [robloach.github.io/MicroTCL](https://robloach.github.io/MicroTCL/), which runs `tclsh` with WebAssembly. To build it with [Emscripten](https://emscripten.org):
+
+```bash
+make -C examples/web
+python3 -m http.server -d examples/web
+```
+
 ## Build
 
 Builds `tclsh` and the examples, and runs the tests:
