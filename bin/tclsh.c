@@ -5,11 +5,11 @@
  *   tclsh                    Read commands interactively, printing each result.
  *   tclsh file.tcl ?arg ...? Run a script.
  *
+ * A script is run with `source`, so its errors say where they are, like "script.tcl:3: message".
  * Sets tcl_interactive to 1 in the interactive shell, and 0 otherwise, like Tcl's tclsh. Adds the
  * exit command, which ends the shell with an optional exit code. Exit codes are cut down to their
  * lowest byte by POSIX, like Tcl's tclsh, but a non-zero one that would become 0 is 1 instead.
  */
-#include <errno.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,41 +38,24 @@ static TCL_Result Exit(TCL* tcl, int argc, const char* argv[], void* userdata) {
     return TCL_Stop(tcl);
 }
 
-/* Reads a whole file or stream into memory, to free with free(). */
-static char* ReadAll(FILE* file) {
-    size_t length = 0;
-    size_t capacity = 4096;
-    char* text = (char*)malloc(capacity);
-    while (text != NULL) {
-        size_t read = fread(text + length, 1, capacity - length - 1, file);
-        length += read;
-        if (length + 1 < capacity) {
-            break;
-        }
-        capacity *= 2;
-        char* grown = (char*)realloc(text, capacity);
-        if (grown == NULL) {
-            free(text);
-            return NULL;
-        }
-        text = grown;
-    }
-    if (text != NULL) {
-        text[length] = '\0';
-    }
-    return text;
-}
-
-/* Runs a whole script, reporting where an error is, and returning the exit code. */
-static int RunScript(const char* name, const char* script) {
-    TCL_Result result = TCL_EvalNamed(tcl, script, name);
+/* Runs a script file with source, reporting where an error is, and returning the exit code. */
+static int RunScript(const char* fileName) {
+    const char* call[] = {"source", fileName};
+    TCL_Result result = TCL_Call(tcl, 2, call);
     if (result == TCL_STOP) {
         return exitCode;
     }
     if (result != TCL_OK) {
+        // Like "script.tcl:3: message", or only the message when the file couldn't be read.
+        int length = TCL_FormatError(tcl, NULL, 0);
+        char* message = (length >= 0) ? (char*)malloc((size_t)length + 1) : NULL;
+        if (message != NULL) {
+            TCL_FormatError(tcl, message, (size_t)length + 1);
+        }
         // Flushed first, so that the error comes after the output before it.
         fflush(stdout);
-        fprintf(stderr, "%s:%d: %s\n", TCL_GetErrorName(tcl), TCL_GetErrorLine(tcl), TCL_GetResult(tcl));
+        fprintf(stderr, "%s\n", (message != NULL) ? message : TCL_GetResult(tcl));
+        free(message);
         return 1;
     }
     return 0;
@@ -171,26 +154,6 @@ static int Interactive(void) {
     return result;
 }
 
-/* Describes why a file couldn't be read, like Tcl does. */
-static const char* FileError(int error) {
-    switch (error) {
-#ifdef ENOENT
-        case ENOENT:
-            return "no such file or directory";
-#endif
-#ifdef EACCES
-        case EACCES:
-            return "permission denied";
-#endif
-#ifdef EISDIR
-        case EISDIR:
-            return "illegal operation on a directory";
-#endif
-        default:
-            return strerror(error);
-    }
-}
-
 int main(int argc, char* argv[]) {
     tcl = TCL_Init();
     if (tcl == NULL) {
@@ -212,25 +175,7 @@ int main(int argc, char* argv[]) {
 
     int result = 0;
     if (argc > 1) {
-        errno = 0;
-        FILE* file = fopen(argv[1], "rb");
-        char* script = (file != NULL) ? ReadAll(file) : NULL;
-        // A directory opens, but can't be read.
-        if (file == NULL || (script != NULL && ferror(file))) {
-            fprintf(stderr, "couldn't read file \"%s\": %s\n", argv[1], FileError(errno));
-            result = 1;
-        }
-        else if (script == NULL) {
-            fprintf(stderr, "tclsh: out of memory\n");
-            result = 1;
-        }
-        else {
-            result = RunScript(argv[1], script);
-        }
-        if (file != NULL) {
-            fclose(file);
-        }
-        free(script);
+        result = RunScript(argv[1]);
     }
     else {
         result = Interactive();

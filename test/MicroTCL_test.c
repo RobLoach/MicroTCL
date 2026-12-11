@@ -1128,6 +1128,224 @@ static void test_scopes(TCL* tcl) {
     EVAL_ERROR("uplevel", "wrong # args: should be \"uplevel ?level? command ?arg ...?\"");
 }
 
+/* Calls the command named by its first argument with the rest, like an application calling a procedure. */
+static TCL_Result test_call(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    return TCL_Call(tcl, argc - 1, argv + 1);
+}
+
+/* Calls itself with TCL_Call(), forever. */
+static TCL_Result test_recurse(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)argc;
+    (void)userdata;
+    return TCL_Call(tcl, 1, argv);
+}
+
+/* Files for source, in memory, as a list of names and contents ending with NULL. */
+static const char* const test_files[] = {
+    "a.tcl", "set x 1\nset y 2",
+    "return.tcl", "set r 1\nreturn done\nset r 2",
+    "outer.tcl", "set o 1\nsource inner.tcl",
+    "inner.tcl", "set i 1\n\nnope",
+    "lib.tcl", "proc fails {} {\n  error oops\n}",
+    NULL,
+};
+
+static TCL_Result test_read_file(TCL* tcl, const char* path, void* userdata) {
+    (void)userdata;
+    for (int i = 0; test_files[i] != NULL; i += 2) {
+        if (strcmp(test_files[i], path) == 0) {
+            return TCL_SetResult(tcl, test_files[i + 1]);
+        }
+    }
+    return TCL_Error(tcl, "couldn't read file \"%s\": no such file or directory", path);
+}
+
+/* A source that replaces the built-in one, like one that finds files relative to the script. */
+static TCL_Result test_own_source(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)argc;
+    (void)userdata;
+    return TCL_SetResultf(tcl, "own %s", argv[1]);
+}
+
+/* Formats the error into a buffer, for checking. */
+static const char* test_format_error(TCL* tcl) {
+    static char message[256];
+    int length = TCL_FormatError(tcl, message, sizeof(message));
+    return (length >= 0 && (size_t)length < sizeof(message)) ? message : "(too long)";
+}
+
+static void test_embedding(void) {
+    TCL* tcl = TCL_Init();
+    TCL_SetOutput(tcl, NULL, NULL);
+    static const TCL_CommandDef commands[] = {
+        {"call", test_call, NULL},
+        {"recurse", test_recurse, NULL},
+        {"pair", test_pair, NULL},
+    };
+    CHECK(TCL_CreateCommands(tcl, commands, 3) == TCL_OK);
+
+    // TCL_Call() with a procedure, a command and a built-in, whose words aren't parsed again.
+    EVAL("proc add {a b} {expr {$a + $b}}; proc echo {x} {set x}", "");
+    const char* add[] = {"add", "2", "3"};
+    CHECK(TCL_Call(tcl, 3, add) == TCL_OK && strcmp(TCL_GetResult(tcl), "5") == 0);
+    const char* echo[] = {"echo", "a {b [nope] $d \\"};
+    CHECK(TCL_Call(tcl, 2, echo) == TCL_OK && strcmp(TCL_GetResult(tcl), "a {b [nope] $d \\") == 0);
+    const char* pair[] = {"pair", "a", "b c"};
+    CHECK(TCL_Call(tcl, 3, pair) == TCL_OK && strcmp(TCL_GetResult(tcl), "a {b c}") == 0);
+    const char* set[] = {"set", "called", "1 2"};
+    CHECK(TCL_Call(tcl, 3, set) == TCL_OK && strcmp(TCL_GetVar(tcl, "called"), "1 2") == 0);
+
+    // Its words can be the result, which is emptied before the command runs.
+    TCL_SetResult(tcl, "from the result");
+    const char* fromResult[] = {"echo", TCL_GetResult(tcl)};
+    CHECK(TCL_Call(tcl, 2, fromResult) == TCL_OK && strcmp(TCL_GetResult(tcl), "from the result") == 0);
+
+    // Nothing to call, and no interpreter.
+    CHECK(TCL_Call(tcl, 0, NULL) == TCL_OK && strcmp(TCL_GetResult(tcl), "") == 0);
+    CHECK(TCL_Call(NULL, 3, add) == TCL_ERROR);
+    CHECK(TCL_Call(tcl, 1, NULL) == TCL_ERROR);
+
+    // Errors, which have no line outside of a script, unless they're within a procedure from one.
+    const char* unknown[] = {"nope", "1"};
+    CHECK(TCL_Call(tcl, 2, unknown) == TCL_ERROR);
+    CHECK(strcmp(TCL_GetResult(tcl), "invalid command name \"nope\"") == 0);
+    CHECK(TCL_GetErrorLine(tcl) == 0 && strcmp(TCL_GetErrorName(tcl), "") == 0);
+    CHECK(TCL_Call(tcl, 2, add) == TCL_ERROR);
+    CHECK(strcmp(TCL_GetResult(tcl), "wrong # args: should be \"add a b\"") == 0);
+    CHECK(TCL_EvalNamed(tcl, "set a 1\nproc boom {} {\n  error bad\n}", "boom.tcl") == TCL_OK);
+    const char* boom[] = {"boom"};
+    CHECK(TCL_Call(tcl, 1, boom) == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 3 && strcmp(TCL_GetErrorName(tcl), "boom.tcl") == 0);
+    CHECK(strcmp(test_format_error(tcl), "boom.tcl:3: bad") == 0);
+    EVAL("proc unnamed {} {\n  error bad\n}", "");
+    const char* unnamed[] = {"unnamed"};
+    CHECK(TCL_Call(tcl, 1, unnamed) == TCL_ERROR && TCL_GetErrorLine(tcl) == 0);
+    CHECK(strcmp(test_format_error(tcl), "bad") == 0);
+
+    // Within a script, an error is on the line of the command that called it.
+    CHECK(TCL_EvalNamed(tcl, "set a 1\ncall nope", "main.tcl") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 2 && strcmp(TCL_GetErrorName(tcl), "main.tcl") == 0);
+    EVAL("call add 4 5", "9");
+
+    // return, break and continue, like TCL_Eval(), and within a script they're passed on.
+    const char* ret[] = {"return", "early"};
+    CHECK(TCL_Call(tcl, 2, ret) == TCL_OK && strcmp(TCL_GetResult(tcl), "early") == 0);
+    const char* brk[] = {"break"};
+    CHECK(TCL_Call(tcl, 1, brk) == TCL_ERROR && strcmp(TCL_GetResult(tcl), "invoked \"break\" outside of a loop") == 0);
+    EVAL("set n 0; foreach x {1 2 3} {incr n; call break}; set n", "1");
+
+    // The limits.
+    TCL_SetCommandLimit(tcl, 50);
+    EVAL("proc forever {} {while 1 {}}", "");
+    const char* forever[] = {"forever"};
+    CHECK(TCL_Call(tcl, 1, forever) == TCL_ERROR && strcmp(TCL_GetResult(tcl), "command count limit exceeded") == 0);
+    CHECK(TCL_Call(tcl, 3, add) == TCL_OK && strcmp(TCL_GetResult(tcl), "5") == 0);
+    TCL_SetCommandLimit(tcl, 0);
+    TCL_SetDepthLimit(tcl, 20);
+    const char* recurse[] = {"recurse"};
+    CHECK(TCL_Call(tcl, 1, recurse) == TCL_ERROR && strcmp(TCL_GetResult(tcl), "too many nested evaluations (infinite loop?)") == 0);
+    EVAL("proc deeper {} {deeper}", "");
+    const char* deeper[] = {"deeper"};
+    CHECK(TCL_Call(tcl, 1, deeper) == TCL_ERROR && strcmp(TCL_GetResult(tcl), "too many nested evaluations (infinite loop?)") == 0);
+    TCL_SetDepthLimit(tcl, 0);
+
+    // The trace sees it, without a script's name or line.
+    traced[0] = '\0';
+    TCL_SetTrace(tcl, test_trace, NULL);
+    CHECK(TCL_Call(tcl, 3, add) == TCL_OK);
+    CHECK(strcmp(traced, "-:0:add|-:0:expr|") == 0);
+    TCL_SetTrace(tcl, NULL, NULL);
+
+    // TCL_FormatError(), with a name, with a line in a script of more than one line, or neither.
+    CHECK(TCL_EvalNamed(tcl, "set a 1\nnope", "main.tcl") == TCL_ERROR);
+    CHECK(strcmp(test_format_error(tcl), "main.tcl:2: invalid command name \"nope\"") == 0);
+    CHECK(TCL_Eval(tcl, "set a 1\nnope") == TCL_ERROR);
+    CHECK(strcmp(test_format_error(tcl), "line 2: invalid command name \"nope\"") == 0);
+    CHECK(TCL_Eval(tcl, "nope\nset a 1") == TCL_ERROR);
+    CHECK(strcmp(test_format_error(tcl), "line 1: invalid command name \"nope\"") == 0);
+    CHECK(TCL_Eval(tcl, "proc inside {} {\n  nope\n}\ninside") == TCL_ERROR);
+    CHECK(strcmp(test_format_error(tcl), "line 2: invalid command name \"nope\"") == 0);
+    CHECK(TCL_Eval(tcl, "nope") == TCL_ERROR);
+    CHECK(strcmp(test_format_error(tcl), "invalid command name \"nope\"") == 0);
+    CHECK(TCL_Eval(tcl, "break") == TCL_ERROR);
+    CHECK(strcmp(test_format_error(tcl), "invoked \"break\" outside of a loop") == 0);
+
+    // A one line script within one of more lines, like eval, is on that one's line.
+    CHECK(TCL_Eval(tcl, "set a 1\neval nope") == TCL_ERROR);
+    CHECK(strcmp(test_format_error(tcl), "line 2: invalid command name \"nope\"") == 0);
+
+    // It measures, cuts short to fit, and changes nothing, so it can be called again.
+    CHECK(TCL_EvalNamed(tcl, "set a 1\nnope", "main.tcl") == TCL_ERROR);
+    CHECK(TCL_FormatError(tcl, NULL, 0) == (int)strlen("main.tcl:2: invalid command name \"nope\""));
+    char small[10];
+    CHECK(TCL_FormatError(tcl, small, sizeof(small)) == (int)strlen("main.tcl:2: invalid command name \"nope\""));
+    CHECK(strcmp(small, "main.tcl:") == 0);
+    CHECK(strcmp(test_format_error(tcl), "main.tcl:2: invalid command name \"nope\"") == 0);
+    CHECK(strcmp(TCL_GetResult(tcl), "invalid command name \"nope\"") == 0 && TCL_GetErrorLine(tcl) == 2);
+    CHECK(TCL_FormatError(NULL, small, sizeof(small)) == 0 && small[0] == '\0');
+    EVAL("set a 5", "5");
+    CHECK(strcmp(test_format_error(tcl), "5") == 0);
+
+    // source, through a function that reads the files, which evaluates them by their names.
+    TCL_SetReadFile(tcl, test_read_file, NULL);
+    EVAL("source a.tcl", "2");
+    EVAL("list $x $y", "1 2");
+    EVAL_ERROR("source", "wrong # args: should be \"source fileName\"");
+    EVAL_ERROR("source a.tcl b.tcl", "wrong # args: should be \"source fileName\"");
+
+    // return ends the file, not the procedure that sourced it.
+    EVAL("source return.tcl", "done");
+    EVAL("set r", "1");
+    EVAL("proc sourcer {} {source return.tcl; return after}; sourcer", "after");
+
+    // Errors are where they are, in the file, in a file it sourced, or in a procedure it defined.
+    CHECK(TCL_EvalNamed(tcl, "set m 1\nsource outer.tcl", "main.tcl") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 3 && strcmp(TCL_GetErrorName(tcl), "inner.tcl") == 0);
+    CHECK(strcmp(test_format_error(tcl), "inner.tcl:3: invalid command name \"nope\"") == 0);
+    EVAL("source lib.tcl", "");
+    CHECK(TCL_Eval(tcl, "set a 1\nfails") == TCL_ERROR);
+    CHECK(strcmp(test_format_error(tcl), "lib.tcl:2: oops") == 0);
+
+    // A file that can't be read is an error of source's own, on its line.
+    CHECK(TCL_EvalNamed(tcl, "set m 1\nsource missing.tcl", "main.tcl") == TCL_ERROR);
+    CHECK(strcmp(test_format_error(tcl), "main.tcl:2: couldn't read file \"missing.tcl\": no such file or directory") == 0);
+    EVAL("list [catch {source missing.tcl} m] $m", "1 {couldn't read file \"missing.tcl\": no such file or directory}");
+
+    // TCL_Call() runs it too, like tclsh does.
+    const char* sourceInner[] = {"source", "inner.tcl"};
+    CHECK(TCL_Call(tcl, 2, sourceInner) == TCL_ERROR);
+    CHECK(strcmp(test_format_error(tcl), "inner.tcl:3: invalid command name \"nope\"") == 0);
+
+    // Without a way to read files, or replaced by the application's own source.
+    TCL_SetReadFile(tcl, NULL, NULL);
+    EVAL_ERROR("source a.tcl", "couldn't read file \"a.tcl\": operation not supported");
+    CHECK(TCL_CreateCommand(tcl, "source", test_own_source, NULL, NULL) == TCL_OK);
+    EVAL("source a.tcl", "own a.tcl");
+    CHECK(TCL_DeleteCommand(tcl, "source"));
+    EVAL("info commands source", "");
+    TCL_Quit(tcl);
+
+    // By default, files are read with stdio.h, relative to the current directory, like Tcl.
+    tcl = TCL_Init();
+    const char* fileName = "MicroTCL_test_source.tcl";
+    FILE* file = fopen(fileName, "wb");
+    CHECK(file != NULL);
+    if (file != NULL) {
+        fputs("set fromFile 42\nreturn [expr {$fromFile + 1}]\nset fromFile 0\n", file);
+        fclose(file);
+        EVAL("source MicroTCL_test_source.tcl", "43");
+        EVAL("set fromFile", "42");
+        TCL_SetStringLimit(tcl, 16);
+        EVAL_ERROR("source MicroTCL_test_source.tcl", "string too long");
+        TCL_SetStringLimit(tcl, 0);
+        remove(fileName);
+    }
+    EVAL_ERROR("source MicroTCL_test_missing.tcl", "couldn't read file \"MicroTCL_test_missing.tcl\": no such file or directory");
+    EVAL_ERROR("source .", "couldn't read file \".\": illegal operation on a directory");
+    TCL_Quit(tcl);
+}
+
 /* Runs everything, which is also run while memory runs out at each point. */
 static void test_all(TCL* tcl) {
     test_parsing(tcl);
@@ -1175,6 +1393,25 @@ static void test_out_of_memory(void) {
         CHECK(test_allocations == 0);
     }
     CHECK(completed);
+
+    // TCL_Call() and source too.
+    completed = 0;
+    for (long n = 0; n < 200 && !completed; n++) {
+        test_allocations_made = 0;
+        test_fail_after = n;
+        TCL* tcl = TCL_Init();
+        if (tcl != NULL) {
+            TCL_SetReadFile(tcl, test_read_file, NULL);
+            const char* call[] = {"source", "a.tcl"};
+            TCL_Result result = TCL_Call(tcl, 2, call);
+            completed = result == TCL_OK;
+            CHECK(completed ? strcmp(TCL_GetResult(tcl), "2") == 0 : result == TCL_ERROR);
+            TCL_Quit(tcl);
+        }
+        test_fail_after = -1;
+        CHECK(test_allocations == 0);
+    }
+    CHECK(completed);
 }
 
 int main(void) {
@@ -1184,6 +1421,9 @@ int main(void) {
     test_all(tcl);
     TCL_Quit(tcl);
     TCL_Quit(NULL);
+    CHECK(test_allocations == 0);
+
+    test_embedding();
     CHECK(test_allocations == 0);
 
     test_out_of_memory();

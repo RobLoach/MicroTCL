@@ -1,6 +1,7 @@
 /*
  * MicroTCL_test_minimal.c - MicroTCL with MICROTCL_NO_FLOAT, MICROTCL_NO_STRING, MICROTCL_NO_LISTS,
- * MICROTCL_NO_FORMAT and MICROTCL_NO_EXPR_FUNCTIONS, and strings of at most 64 bytes.
+ * MICROTCL_NO_FORMAT, MICROTCL_NO_EXPR_FUNCTIONS and MICROTCL_NO_SOURCE, and strings of at most 64
+ * bytes.
  *
  * Checks that the core still works, and that what's left out is gone. Without floats, strtof()
  * isn't needed, so MICROTCL_STRTOF isn't defined, and stdlib.h comes only from malloc() and free().
@@ -13,6 +14,7 @@
 #define MICROTCL_NO_LISTS
 #define MICROTCL_NO_FORMAT
 #define MICROTCL_NO_EXPR_FUNCTIONS
+#define MICROTCL_NO_SOURCE
 #define MICROTCL_MAX_STRING 64
 #define MICROTCL_IMPLEMENTATION
 #include "../MicroTCL.h"
@@ -20,6 +22,9 @@
 #ifdef MICROTCL_STRTOF
 #error "MICROTCL_STRTOF shouldn't be needed with MICROTCL_NO_FLOAT"
 #endif
+
+/* TCL_SetReadFile() is left out with source, so this would conflict with it if it weren't. */
+static int TCL_SetReadFile;
 
 static int tests = 0;
 static int failures = 0;
@@ -85,6 +90,17 @@ int main(void) {
     EVAL_ERROR("lassign {a b} x", "invalid command name \"lassign\"");
     EVAL_ERROR("lsort {b a}", "invalid command name \"lsort\"");
     EVAL_ERROR("format %d 1", "invalid command name \"format\"");
+    EVAL_ERROR("source minimal.tcl", "invalid command name \"source\"");
+    tests++;
+    failures += TCL_SetReadFile == 0 ? 0 : 1;
+
+    // TCL_Call() and TCL_FormatError() stay.
+    const char* call[] = {"set", "called", "yes"};
+    tests++;
+    failures += (TCL_Call(tcl, 3, call) == TCL_OK && strcmp(TCL_GetVar(tcl, "called"), "yes") == 0) ? 0 : 1;
+    char message[64];
+    tests++;
+    failures += (TCL_Eval(tcl, "set a 1\nnope") == TCL_ERROR && TCL_FormatError(tcl, message, sizeof(message)) > 0 && strcmp(message, "line 2: invalid command name \"nope\"") == 0) ? 0 : 1;
 
     // The list functions in the API stay.
     const char* items[] = {"a", "b c"};
