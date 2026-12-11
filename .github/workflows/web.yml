@@ -1,0 +1,45 @@
+# Builds the web playground in examples/web, and publishes it to GitHub Pages with each release.
+name: Web
+
+on:
+  release:
+    types: [published]
+  pull_request:
+    paths:
+      - 'MicroTCL.h'
+      - 'bin/tclsh.c'
+      - 'examples/web/**'
+      - '.github/workflows/web.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mymindstorm/setup-emsdk@v14
+      - name: Build
+        run: make -C examples/web
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: examples/web
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
