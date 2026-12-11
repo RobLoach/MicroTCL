@@ -54,6 +54,13 @@ int main(void) {
     EVAL_ERROR("expr {1.5 + 1}", "invalid number in expression \"1.5 + 1\"");
     EVAL_ERROR("expr {double(1)}", "invalid command name \"tcl::mathfunc::double\"");
 
+    // switch and upvar work without strings or lists.
+    EVAL("switch -glob abc {a* {set r 1} default {set r 2}}", "1");
+    EVAL("proc inc {name} {upvar $name v; incr v}; set n 5; inc n; set n", "6");
+    EVAL_ERROR("expr {sqrt(4)}", "invalid command name \"tcl::mathfunc::sqrt\"");
+    EVAL("info commands se?", "set");
+    EVAL("catch {info complete x}", "1");
+
     // No expr functions.
     EVAL_ERROR("expr {abs(-1)}", "invalid command name \"tcl::mathfunc::abs\"");
     EVAL_ERROR("expr {max(1, 2)}", "invalid command name \"tcl::mathfunc::max\"");
@@ -78,6 +85,7 @@ int main(void) {
     EVAL_ERROR("llength {a b}", "invalid command name \"llength\"");
     EVAL_ERROR("list a b", "invalid command name \"list\"");
     EVAL_ERROR("lassign {a b} x", "invalid command name \"lassign\"");
+    EVAL_ERROR("lsort {b a}", "invalid command name \"lsort\"");
     EVAL_ERROR("format %d 1", "invalid command name \"format\"");
 
     // The list functions in the API stay.

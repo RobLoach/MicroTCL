@@ -187,19 +187,84 @@ static TCL_Result test_run(TCL* tcl, int argc, const char* argv[], void* userdat
     return TCL_Eval(tcl, argv[1]);
 }
 
+/* Evaluates its argument as another script, ignoring an error in it. */
+static TCL_Result test_ignore(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)argc;
+    (void)userdata;
+    TCL_Eval(tcl, argv[1]);
+    return TCL_SetResult(tcl, "");
+}
+
 static void test_error_line(TCL* tcl) {
     CHECK(TCL_Eval(tcl, "set a 1\nset b 2\nnope\nset c 3") == TCL_ERROR);
     CHECK(TCL_GetErrorLine(tcl) == 3);
     CHECK(TCL_Eval(tcl, "set a 1") == TCL_OK);
     CHECK(TCL_GetErrorLine(tcl) == 0);
 
-    // A failure within a procedure is reported at the line that called it.
-    CHECK(TCL_Eval(tcl, "proc fails {} {\n  set a 1\n  nope\n}\n\nfails") == TCL_ERROR);
-    CHECK(TCL_GetErrorLine(tcl) == 6);
     CHECK(TCL_Eval(tcl, "set a 1\nset b [nope]") == TCL_ERROR);
     CHECK(TCL_GetErrorLine(tcl) == 2);
-    CHECK(TCL_Eval(tcl, "if 1 {\n  set a 1\n  nope\n}") == TCL_ERROR);
+    CHECK(TCL_Eval(tcl, "set a [list 1 \\\n  2 \\\n  [nope]]") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 3);
+
+    // A failure within a procedure is reported where it's written in its body.
+    CHECK(TCL_Eval(tcl, "proc fails {} {\n  set a 1\n  nope\n}\nset b 2\nfails") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 3);
+    CHECK(TCL_Eval(tcl, "proc fails {} {set a 1; nope}\nfails") == TCL_ERROR);
     CHECK(TCL_GetErrorLine(tcl) == 1);
+    CHECK(TCL_Eval(tcl, "\nproc fails {} {\n  error oops\n}\nfails") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 3);
+    CHECK(TCL_Eval(tcl, "proc fails {} {\n  set b [\n    nope]\n}\nfails") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 3);
+
+    // Procedures calling each other, and one defined by another.
+    CHECK(TCL_Eval(tcl, "proc inner {} {\n  nope\n}\nproc outer {} {\n  set a 1\n  inner\n}\nouter") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 2);
+    CHECK(TCL_Eval(tcl, "proc outer {} {\n  proc inner {} {\n    nope\n  }\n  inner\n}\nouter") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 3);
+
+    // The wrong arguments to a procedure are where it's called.
+    CHECK(TCL_Eval(tcl, "proc one {a} {\n  return $a\n}\none") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 4);
+
+    // Within the bodies of other commands, and within those in a procedure.
+    CHECK(TCL_Eval(tcl, "if 1 {\n  set a 1\n  nope\n}") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 3);
+    CHECK(TCL_Eval(tcl, "if 0 {\n} else {\n  nope\n}") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 3);
+    CHECK(TCL_Eval(tcl, "if {\n  [nope]\n} {}") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 2);
+    CHECK(TCL_Eval(tcl, "proc loops {} {\n  foreach x {1 2} {\n    while 1 {\n      if {$x == 2} {\n        nope\n      }\n      break\n    }\n  }\n}\nloops") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 5);
+    CHECK(TCL_Eval(tcl, "for {set i 0} {$i < 2} {incr i} {\n  nope\n}") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 2);
+
+    // A caught error is forgotten, so a later one has its own line.
+    CHECK(TCL_Eval(tcl, "catch {\n  nope\n}") == TCL_OK);
+    CHECK(TCL_GetErrorLine(tcl) == 0);
+    CHECK(TCL_Eval(tcl, "catch {\n  nope\n}\nset a [nope]") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 4);
+    CHECK(TCL_Eval(tcl, "catch {\n  nope\n}\nif 1 \"\n  set a 1\n  nope\n\"") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 4);
+
+    // Where the line can't be known, it's the command that ran the script: with substitutions, eval,
+    // which puts its arguments together, or a backslash and newline within braces.
+    CHECK(TCL_Eval(tcl, "set body {\n  nope\n}\nif 1 $body") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 4);
+    CHECK(TCL_Eval(tcl, "set a 1\nif 1 {set a 2 \\\n  2\n  nope\n}") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 2);
+    CHECK(TCL_Eval(tcl, "set a 1\neval {\n  nope\n}") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 2);
+
+    // A procedure defined by an earlier TCL_Eval(), like a line of tclsh, is where it's called.
+    CHECK(TCL_Eval(tcl, "proc later {} {\n  set a 1\n  nope\n}") == TCL_OK);
+    CHECK(TCL_Eval(tcl, "set a 1\nlater") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 2);
+    CHECK(TCL_DeleteCommand(tcl, "fails"));
+    CHECK(TCL_DeleteCommand(tcl, "inner"));
+    CHECK(TCL_DeleteCommand(tcl, "outer"));
+    CHECK(TCL_DeleteCommand(tcl, "one"));
+    CHECK(TCL_DeleteCommand(tcl, "loops"));
+    CHECK(TCL_DeleteCommand(tcl, "later"));
 
     // An error in a script that a command evaluates keeps its line from that script.
     CHECK(TCL_CreateCommand(tcl, "run", test_run, NULL, NULL) == TCL_OK);
@@ -208,6 +273,23 @@ static void test_error_line(TCL* tcl) {
     CHECK(TCL_Eval(tcl, "set a 1\nrun {set b 2}\nnope") == TCL_ERROR);
     CHECK(TCL_GetErrorLine(tcl) == 3);
     CHECK(TCL_Eval(tcl, "run {return 5}\nset after 1") == TCL_OK);
+
+    // A procedure defined by that script, and called after it, is where it's called.
+    CHECK(TCL_Eval(tcl, "run {proc defined {} {\n  nope\n}}\nset a 1\ndefined") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 5);
+    CHECK(TCL_Eval(tcl, "run {proc defined {} {\n  nope\n}\ndefined}") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 2);
+    CHECK(TCL_Eval(tcl, "proc defined {} {\n  nope\n}\nrun {set a 1\ndefined}") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 2);
+    CHECK(TCL_DeleteCommand(tcl, "defined"));
+
+    // A script that fails, but is caught by the command running it, is forgotten.
+    CHECK(TCL_CreateCommand(tcl, "ignore", test_ignore, NULL, NULL) == TCL_OK);
+    CHECK(TCL_Eval(tcl, "ignore {\n  nope}") == TCL_OK);
+    CHECK(TCL_GetErrorLine(tcl) == 0);
+    CHECK(TCL_Eval(tcl, "ignore {\n  nope}\nset a [nope]") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 3);
+    CHECK(TCL_DeleteCommand(tcl, "ignore"));
     CHECK(TCL_DeleteCommand(tcl, "run"));
 }
 
@@ -313,6 +395,23 @@ static void test_expr(TCL* tcl) {
     EVAL_ERROR("expr {\"x\" && 1}", "expected boolean value but got \"x\"");
     EVAL_ERROR("expr {}", "empty expression\nin expression \"\"");
     EVAL_ERROR("expr {[error boom]}", "boom");
+
+    // Math functions, of floats.
+    EVAL("expr {sqrt(16)}", "4.0");
+    EVAL("expr {pow(2, 10)}", "1024.0");
+    EVAL("expr {floor(2.7)} + {ceil(-2.3)}", "0.0");
+    EVAL("expr {fmod(7, 3)}", "1.0");
+    EVAL("expr {hypot(3, 4)}", "5.0");
+    EVAL("expr {sin(0) + cos(0) + tan(0) + exp(0) + log(1) + log10(1000)}", "5.0");
+    EVAL("expr {round(atan2(1, 1) * 4 * 1000)}", "3142");
+    EVAL("expr {round(asin(1) * 1000) + round(acos(1) * 1000) + round(atan(1) * 1000)}", "2356");
+    EVAL("expr {int(sqrt(17))}", "4");
+    EVAL_ERROR("expr {sqrt(-1)}", "domain error: argument not in valid range");
+    EVAL_ERROR("expr {log(-1)}", "domain error: argument not in valid range");
+    EVAL_ERROR("expr {sqrt()}", "not enough arguments for math function \"sqrt\"");
+    EVAL_ERROR("expr {atan2(1)}", "not enough arguments for math function \"atan2\"");
+    EVAL_ERROR("expr {sqrt(1, 2)}", "too many arguments for math function \"sqrt\"");
+    EVAL_ERROR("expr {sqrt(\"a\")}", "expected floating-point number but got \"a\"");
 }
 
 static void test_control(TCL* tcl) {
@@ -391,6 +490,28 @@ static void test_lists(TCL* tcl) {
     EVAL_ERROR("llength {a {b}c}", "list element in braces followed by \"c\" instead of space");
     EVAL_ERROR("lindex {a} bogus", "bad index \"bogus\": must be integer?[+-]integer? or end?[+-]integer?");
 
+    EVAL("lsearch {apple banana cherry} b*", "1");
+    EVAL("lsearch -exact {a* b} a*", "0");
+    EVAL("lsearch {a b c} z", "-1");
+    EVAL("lsearch -all {a b a c} a", "0 2");
+    EVAL("lsearch -all -inline {a1 b a2} a*", "a1 a2");
+    EVAL("lsearch -all -not -inline {a b a c} a", "b c");
+    EVAL("lsearch -inline {a b} z", "");
+    EVAL_ERROR("lsearch -bogus {a} a", "bad option \"-bogus\": must be -all, -exact, -glob, -inline, or -not");
+    EVAL("lsort {c a b}", "a b c");
+    EVAL("lsort {10 9 100}", "10 100 9");
+    EVAL("lsort -integer {10 9 100}", "9 10 100");
+    EVAL("lsort -decreasing -integer {5 -3 0x10 2}", "0x10 5 2 -3");
+    EVAL("lsort -real {1.5 1.25 10}", "1.25 1.5 10");
+    EVAL("lsort -unique {b a b c a}", "a b c");
+    EVAL("lsort -integer -unique {01 1 2}", "1 2");
+    EVAL("lsort -nocase {B a b A}", "a A B b");
+    EVAL("lsort {{b c} a}", "a {b c}");
+    EVAL_ERROR("lsort -integer {1 x}", "expected integer but got \"x\"");
+    EVAL("lreverse {a {b c} d}", "d {b c} a");
+    EVAL("lrepeat 2 a {b c}", "a {b c} a {b c}");
+    EVAL("lrepeat 0 a", "");
+    EVAL_ERROR("lrepeat -1 a", "bad count \"-1\": must be integer >= 0");
     // TCL_SplitList() and TCL_MergeList() round trip.
     const char* items[] = {"a", "b c", "", "{", "x\"y", "#hash", "trailing\\"};
     char* list = TCL_MergeList(7, items);
@@ -435,7 +556,29 @@ static void test_strings(TCL* tcl) {
     EVAL("string match {*z*} hello", "0");
     EVAL("string repeat ab 3", "ababab");
     EVAL("string repeat ab 0", "");
-    EVAL_ERROR("string bogus x", "unknown or ambiguous subcommand \"bogus\": must be compare, equal, first, index, last, length, match, range, repeat, tolower, toupper, trim, trimleft, or trimright, with its arguments");
+    EVAL_ERROR("string bogus x", "unknown or ambiguous subcommand \"bogus\": must be compare, equal, first, index, is, last, length, map, match, range, repeat, tolower, toupper, trim, trimleft, or trimright, with its arguments");
+
+    // string map, trying the keys in order.
+    EVAL("string map {a 1 b 2} abcab", "12c12");
+    EVAL("string map {ab X a Y} aab", "YX");
+    EVAL("string map {\"\" X a Y} aa", "YY");
+    EVAL("string map -nocase {A 1} aAa", "111");
+    EVAL("string map {abc Z} ab", "ab");
+    EVAL_ERROR("string map {a} x", "char map list unbalanced");
+    EVAL_ERROR("string map {a b} x y", "bad option \"a b\": must be -nocase");
+    EVAL_ERROR("string map", "wrong # args: should be \"string map ?-nocase? charMap string\"");
+
+    // string is, for values and classes of characters.
+    EVAL("list [string is integer 42] [string is integer 4x] [string is integer 0x10] [string is integer {}] [string is integer -strict {}]", "1 0 1 1 0");
+    EVAL("list [string is double 1.5] [string is double 3] [string is double 1.2.3]", "1 1 0");
+    EVAL("list [string is boolean yes] [string is boolean maybe] [string is true yes] [string is false 0]", "1 0 1 1");
+    EVAL("list [string is list {a b {c}}] [string is list \"a \\{b\"]", "1 0");
+    EVAL("list [string is alpha abc] [string is alpha ab1] [string is digit 123] [string is alnum a1]", "1 0 1 1");
+    EVAL("list [string is upper ABC] [string is lower abc] [string is xdigit 0fA] [string is space \" \\t\\n\"]", "1 1 1 1");
+    EVAL("list [string is punct !?] [string is punct a!] [string is print {a b}] [string is graph {a b}]", "1 0 1 0");
+    EVAL("list [string is control \\x01] [string is wordchar a_1] [string is ascii abc]", "1 1 1");
+    EVAL_ERROR("string is foo x", "bad class \"foo\": must be alnum, alpha, ascii, control, boolean, digit, double, entier, false, graph, integer, list, lower, print, punct, space, true, upper, wideinteger, wordchar, or xdigit");
+    EVAL_ERROR("string is integer", "wrong # args: should be \"string is class ?-strict? str\"");
 }
 
 static void test_format(TCL* tcl) {
@@ -808,6 +951,8 @@ static void test_integration(TCL* tcl) {
     CHECK(TCL_EvalNamed(tcl, "set a 1\n\nwrap {set b 2\nnope}", "main.tcl") == TCL_ERROR);
     CHECK(TCL_GetErrorLine(tcl) == 3 && strcmp(TCL_GetErrorName(tcl), "main.tcl") == 0);
     CHECK(strcmp(TCL_GetResult(tcl), "wrapped: invalid command name \"nope\"") == 0);
+    CHECK(TCL_EvalNamed(tcl, "proc fails {} {\n  set a 1\n  nope\n}\nfails", "procs.tcl") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 3 && strcmp(TCL_GetErrorName(tcl), "procs.tcl") == 0);
     CHECK(TCL_Eval(tcl, "nope") == TCL_ERROR);
     CHECK(TCL_GetErrorLine(tcl) == 1 && strcmp(TCL_GetErrorName(tcl), "") == 0);
     CHECK(TCL_EvalNamed(tcl, "set a 1", "main.tcl") == TCL_OK);
@@ -823,11 +968,16 @@ static void test_integration(TCL* tcl) {
     CHECK(TCL_EvalExpr(tcl, "[stop] + 1") == TCL_STOP);
     EVAL("set stopped 4", "4");
 
-    // The trace, with the name and line of each command, or of the command it's within.
+    // The trace, with the name and line of each command, even within a loop's body.
     traced[0] = '\0';
     TCL_SetTrace(tcl, test_trace, NULL);
     CHECK(TCL_EvalNamed(tcl, "set a 1\nforeach x {1 2} {\n  set y $x\n}\nsource inner.tcl {\nset z 3}", "steps.tcl") == TCL_OK);
-    CHECK(strcmp(traced, "steps.tcl:1:set|steps.tcl:2:foreach|steps.tcl:2:set|steps.tcl:2:set|steps.tcl:5:source|inner.tcl:2:set|") == 0);
+    CHECK(strcmp(traced, "steps.tcl:1:set|steps.tcl:2:foreach|steps.tcl:3:set|steps.tcl:3:set|steps.tcl:5:source|inner.tcl:2:set|") == 0);
+
+    // Within a procedure too, and where the line can't be known, like in eval, the line it's within.
+    traced[0] = '\0';
+    CHECK(TCL_EvalNamed(tcl, "proc traced {} {\n  set q 1\n  eval {set r 2}\n}\ntraced", "procs.tcl") == TCL_OK);
+    CHECK(strcmp(traced, "procs.tcl:1:proc|procs.tcl:5:traced|procs.tcl:2:set|procs.tcl:3:eval|procs.tcl:3:set|") == 0);
     traced[0] = '\0';
     TCL_SetTrace(tcl, test_trace, &traced);
     CHECK(TCL_Eval(tcl, "set a 1\nhalt\nset a 2") == TCL_STOP);
@@ -855,12 +1005,66 @@ static void test_integration(TCL* tcl) {
 #endif
 }
 
+static void test_switch(TCL* tcl) {
+    EVAL("switch b {a {set r A} b {set r B} default {set r D}}", "B");
+    EVAL("switch z {a {set r A} default {set r D}}", "D");
+    EVAL("switch z {a {set r A}}", "");
+    EVAL("switch b a {set r A} b {set r B}", "B");
+    EVAL("switch -glob abc {a* {set r 1} default {set r 2}}", "1");
+    EVAL("switch -exact a* {a* {set r 1} default {set r 2}}", "1");
+    EVAL("switch -- -x -x {set r X} default {set r D}", "X");
+    EVAL("switch b {a - b - c {set r ABC} d {set r D}}", "ABC");
+    EVAL("switch a {default {set r 1} a {set r 2}}", "2");
+    EVAL("switch default {default {set r 1}}", "1");
+    EVAL_ERROR("switch c {a - b - c -}", "no body specified for pattern \"c\"");
+    EVAL_ERROR("switch b {a {} b}", "extra switch pattern with no body");
+    EVAL_ERROR("switch -regexp a {a {set r 1}}", "bad option \"-regexp\": must be -exact, -glob, or --");
+    EVAL_ERROR("switch x", "wrong # args: should be \"switch ?-option ...? string ?pattern body ...? ?default body?\"");
+}
+
+static void test_info(TCL* tcl) {
+    EVAL("info commands se?", "set");
+    EVAL("info commands nonexist*", "");
+    EVAL("expr {[llength [info commands]] > 30}", "1");
+    EVAL("list [info complete {set x [}] [info complete {set x 1}]", "0 1");
+    EVAL("set known 1; list [info exists known] [info exists unknown]", "1 0");
+    EVAL_ERROR("info complete", "wrong # args: should be \"info complete command\"");
+    EVAL_ERROR("info exists a b", "wrong # args: should be \"info exists varName\"");
+    EVAL_ERROR("info bogus", "unknown or ambiguous subcommand \"bogus\": must be commands, complete, or exists");
+}
+
+static void test_scopes(TCL* tcl) {
+    EVAL("proc inc {name} {upvar $name v; incr v}; set n 5; inc n; set n", "6");
+    EVAL("proc setit {} {upvar 1 made m; set m 7}; setit; set made", "7");
+    EVAL("proc g {} {upvar #0 gv x; set x 9}; g; set gv", "9");
+    EVAL("proc a {} {b}; proc b {} {upvar 2 top t; set t 3}; a; set top", "3");
+    EVAL("proc outer {} {set loc 1; inner; set loc}; proc inner {} {upvar loc l; incr l 10}; outer", "11");
+    EVAL("proc arr {} {upvar ar(k) e; set e v}; arr; set ar(k)", "v");
+    EVAL("proc noexist {} {upvar zzz q; info exists q}; noexist", "0");
+    EVAL("proc relink {} {upvar a1 x; upvar b1 x; set x 1}; relink; set b1", "1");
+    EVAL_ERROR("upvar 0 xx xx", "can't upvar from variable to itself");
+    EVAL_ERROR("proc u {} {upvar 5 x y}; u", "bad level \"5\"");
+    EVAL_ERROR("proc u3 {} {set y 1; upvar 1 x y}; u3", "variable \"y\" already exists");
+
+    EVAL("proc lv {} {uplevel {set fromup 42}}; lv; set fromup", "42");
+    EVAL("proc lv2 {} {uplevel 1 set fromup2 43}; lv2; set fromup2", "43");
+    EVAL("proc lv3 {} {lv4}; proc lv4 {} {uplevel #0 {set g0 1}; uplevel 2 {set g1 2}}; lv3; list $g0 $g1", "1 2");
+    EVAL("proc repeat {n body} {for {set i 0} {$i < $n} {incr i} {uplevel 1 $body}}; set c 0; repeat 3 {incr c}; set c", "3");
+    EVAL("uplevel #0 {set gg 5}; set gg", "5");
+    EVAL("proc e {} {uplevel 1 {error boom}}; catch e m; set m", "boom");
+    EVAL_ERROR("uplevel 1 {set x 1}", "bad level \"1\"");
+    EVAL_ERROR("uplevel", "wrong # args: should be \"uplevel ?level? command ?arg ...?\"");
+}
+
 /* Runs everything, which is also run while memory runs out at each point. */
 static void test_all(TCL* tcl) {
     test_parsing(tcl);
     test_error_line(tcl);
     test_expr(tcl);
     test_control(tcl);
+    test_switch(tcl);
+    test_scopes(tcl);
+    test_info(tcl);
     test_procs(tcl);
     test_lists(tcl);
     test_strings(tcl);
