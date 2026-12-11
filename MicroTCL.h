@@ -66,11 +66,11 @@ extern "C" {
  *
  * The built-in commands are `append`, `break`, `catch`, `concat`, `continue`, `error`, `eval`,
  * `expr`, `for`, `foreach`, `format`, `gets stdin`, `global`, `if`, `incr`, `info`, `join`,
- * `lappend`, `lassign`, `lindex`, `list`, `llength`, `lrange`, `proc`, `puts`, `return`, `set`,
- * `split`, `string`, `switch`, `unset`, `uplevel`, `upvar` and `while`. `info` has `commands`,
- * `complete` and `exists`. `string` has `compare`, `equal`, `first`, `index`, `is`, `last`,
- * `length`, `map`, `match`, `range`, `repeat`, `tolower`, `toupper`, `trim`, `trimleft` and
- * `trimright`.
+ * `lappend`, `lassign`, `lindex`, `list`, `llength`, `lrange`, `lrepeat`, `lreverse`, `lsearch`,
+ * `lsort`, `proc`, `puts`, `return`, `set`, `split`, `string`, `switch`, `unset`, `uplevel`,
+ * `upvar` and `while`. `info` has `commands`, `complete` and `exists`. `string` has `compare`,
+ * `equal`, `first`, `index`, `is`, `last`, `length`, `map`, `match`, `range`, `repeat`, `tolower`,
+ * `toupper`, `trim`, `trimleft` and `trimright`.
  *
  * `expr` has the arithmetic, comparison, bitwise, logical and `?:` operators, `eq`, `ne`,
  * `in`, `ni`, and the functions `abs`, `bool`, `double`, `int`, `max`, `min` and `round`, where
@@ -890,7 +890,8 @@ MICROTCL_API void* TCL_GetUserData(TCL* tcl);
  *   MICROTCL_STRTOF aren't needed.
  * - MICROTCL_NO_STRING: Leave out the `string` command.
  * - MICROTCL_NO_LISTS: Leave out the list commands: `concat`, `join`, `lappend`, `lassign`,
- *   `lindex`, `list`, `llength`, `lrange` and `split`. TCL_SplitList() and TCL_MergeList() stay.
+ *   `lindex`, `list`, `llength`, `lrange`, `lrepeat`, `lreverse`, `lsearch`, `lsort` and `split`.
+ *   TCL_SplitList() and TCL_MergeList() stay.
  * - MICROTCL_NO_FORMAT: Leave out the `format` command.
  * - MICROTCL_NO_EXPR_FUNCTIONS: Leave out the `expr` functions, like `abs()` and `round()`.
  * - MICROTCL_NO_IS_COMPLETE: Leave out TCL_IsComplete().
@@ -5350,6 +5351,255 @@ static TCL_Result MicroTCL_CmdLindex(TCL* tcl, int argc, const char* argv[], voi
     return result;
 }
 
+/* lsearch ?-option ...? list pattern: The index of the first element matching, or -1. */
+static TCL_Result MicroTCL_CmdLsearch(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    int exact = 0;
+    int all = 0;
+    int elements = 0;
+    int invert = 0;
+    int i = 1;
+    for (; i < argc - 2; i++) {
+        if (MicroTCL_StrEqual(argv[i], "-exact") || MicroTCL_StrEqual(argv[i], "-glob")) {
+            exact = argv[i][1] == 'e';
+        }
+        else if (MicroTCL_StrEqual(argv[i], "-all")) {
+            all = 1;
+        }
+        else if (MicroTCL_StrEqual(argv[i], "-inline")) {
+            elements = 1;
+        }
+        else if (MicroTCL_StrEqual(argv[i], "-not")) {
+            invert = 1;
+        }
+        else {
+            return TCL_Error(tcl, "bad option \"%s\": must be -all, -exact, -glob, -inline, or -not", argv[i]);
+        }
+    }
+    if (argc - i != 2) {
+        return TCL_WrongArgs(tcl, "lsearch ?-option ...? list pattern");
+    }
+    int count = 0;
+    char** items = TCL_SplitList(tcl, argv[i], &count);
+    if (items == NULL) {
+        return TCL_ERROR;
+    }
+    const char* pattern = argv[i + 1];
+    MicroTCL_String found = MicroTCL_StringNew(tcl);
+    int ok = 1;
+    int first = -1;
+    for (int j = 0; j < count && ok; j++) {
+        int match = exact ? MicroTCL_StrEqual(items[j], pattern) : MicroTCL_GlobMatch(pattern, items[j]);
+        if (match == invert) {
+            continue;
+        }
+        if (!all) {
+            first = j;
+            break;
+        }
+        // -all gives every index, or with -inline, every element, as a list.
+        char index[16];
+        MicroTCL_Format(index, sizeof(index), "%d", j);
+        ok = MicroTCL_ListAppend(&found, elements ? items[j] : index);
+    }
+    TCL_Result result = TCL_OK;
+    if (!ok) {
+        result = MicroTCL_OutOfMemory(tcl);
+    }
+    else if (all) {
+        result = MicroTCL_SetResultLength(tcl, MicroTCL_StringText(&found), found.length);
+    }
+    else if (elements) {
+        result = TCL_SetResult(tcl, (first >= 0) ? items[first] : "");
+    }
+    else {
+        result = TCL_SetResultInt(tcl, first);
+    }
+    MicroTCL_StringFree(&found);
+    MICROTCL_FREE(items);
+    return result;
+}
+
+/* How lsort compares, and the numbers it compares, which are parsed once. */
+typedef struct MicroTCL_Sort {
+    char** items;
+    int mode; /* 0 for strings, 1 for -nocase, 2 for -integer, 3 for -real. */
+    int* integers;
+    float* reals;
+} MicroTCL_Sort;
+
+static int MicroTCL_SortCompare(const MicroTCL_Sort* sort, int a, int b) {
+    if (sort->mode == 2) {
+        return (sort->integers[a] > sort->integers[b]) - (sort->integers[a] < sort->integers[b]);
+    }
+    if (sort->mode == 3) {
+        return (sort->reals[a] > sort->reals[b]) - (sort->reals[a] < sort->reals[b]);
+    }
+    const char* x = sort->items[a];
+    const char* y = sort->items[b];
+    if (sort->mode == 1) {
+        while (*x != '\0' && MicroTCL_ToLower(*x) == MicroTCL_ToLower(*y)) {
+            x++;
+            y++;
+        }
+        return (unsigned char)MicroTCL_ToLower(*x) - (unsigned char)MicroTCL_ToLower(*y);
+    }
+    return MicroTCL_StrCompare(x, y);
+}
+
+/* lsort ?-option ...? list: The list sorted, keeping equal elements in their order, like Tcl. */
+static TCL_Result MicroTCL_CmdLsort(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    MicroTCL_Sort sort = {NULL, 0, NULL, NULL};
+    int decreasing = 0;
+    int unique = 0;
+    int i = 1;
+    for (; i < argc - 1; i++) {
+        if (MicroTCL_StrEqual(argv[i], "-ascii")) {
+            sort.mode = (sort.mode == 1) ? 1 : 0;
+        }
+        else if (MicroTCL_StrEqual(argv[i], "-nocase")) {
+            sort.mode = 1;
+        }
+        else if (MicroTCL_StrEqual(argv[i], "-integer")) {
+            sort.mode = 2;
+        }
+#ifndef MICROTCL_NO_FLOAT
+        else if (MicroTCL_StrEqual(argv[i], "-real")) {
+            sort.mode = 3;
+        }
+#endif
+        else if (MicroTCL_StrEqual(argv[i], "-increasing") || MicroTCL_StrEqual(argv[i], "-decreasing")) {
+            decreasing = argv[i][1] == 'd';
+        }
+        else if (MicroTCL_StrEqual(argv[i], "-unique")) {
+            unique = 1;
+        }
+        else {
+#ifndef MICROTCL_NO_FLOAT
+            return TCL_Error(tcl, "bad option \"%s\": must be -ascii, -decreasing, -increasing, -integer, -nocase, -real, or -unique", argv[i]);
+#else
+            return TCL_Error(tcl, "bad option \"%s\": must be -ascii, -decreasing, -increasing, -integer, -nocase, or -unique", argv[i]);
+#endif
+        }
+    }
+    if (argc - i != 1) {
+        return TCL_WrongArgs(tcl, "lsort ?-option ...? list");
+    }
+    int count = 0;
+    sort.items = TCL_SplitList(tcl, argv[i], &count);
+    if (sort.items == NULL) {
+        return TCL_ERROR;
+    }
+
+    // The order, as indexes, sorted with a merge sort, which keeps equal elements in their order.
+    size_t size = (size_t)(count > 0 ? count : 1);
+    int* order = (int*)MICROTCL_MALLOC(sizeof(int) * size * 2);
+    if (sort.mode == 2) {
+        sort.integers = (int*)MICROTCL_MALLOC(sizeof(int) * size);
+    }
+#ifndef MICROTCL_NO_FLOAT
+    if (sort.mode == 3) {
+        sort.reals = (float*)MICROTCL_MALLOC(sizeof(float) * size);
+    }
+#endif
+    TCL_Result result = TCL_OK;
+    if (order == NULL || (sort.mode == 2 && sort.integers == NULL) || (sort.mode == 3 && sort.reals == NULL)) {
+        result = MicroTCL_OutOfMemory(tcl);
+    }
+    for (int j = 0; result == TCL_OK && j < count; j++) {
+        order[j] = j;
+        if (sort.mode == 2) {
+            result = TCL_ParseInt(tcl, sort.items[j], &sort.integers[j]);
+        }
+#ifndef MICROTCL_NO_FLOAT
+        else if (sort.mode == 3) {
+            result = TCL_ParseFloat(tcl, sort.items[j], &sort.reals[j]);
+        }
+#endif
+    }
+    if (result == TCL_OK) {
+        int* from = order;
+        int* to = order + size;
+        for (int width = 1; width < count; width *= 2) {
+            for (int left = 0; left < count; left += width * 2) {
+                int middle = (left + width < count) ? left + width : count;
+                int right = (left + width * 2 < count) ? left + width * 2 : count;
+                int a = left;
+                int b = middle;
+                for (int k = left; k < right; k++) {
+                    int takeA = a < middle && (b >= right || (decreasing ? MicroTCL_SortCompare(&sort, from[a], from[b]) >= 0 : MicroTCL_SortCompare(&sort, from[a], from[b]) <= 0));
+                    to[k] = takeA ? from[a++] : from[b++];
+                }
+            }
+            int* swap = from;
+            from = to;
+            to = swap;
+        }
+
+        // With -unique, the last of the equal elements is kept, like Tcl.
+        MicroTCL_String list = MicroTCL_StringNew(tcl);
+        int ok = 1;
+        for (int j = 0; j < count && ok; j++) {
+            if (unique && j + 1 < count && MicroTCL_SortCompare(&sort, from[j], from[j + 1]) == 0) {
+                continue;
+            }
+            ok = MicroTCL_ListAppend(&list, sort.items[from[j]]);
+        }
+        result = ok ? MicroTCL_SetResultLength(tcl, MicroTCL_StringText(&list), list.length) : MicroTCL_OutOfMemory(tcl);
+        MicroTCL_StringFree(&list);
+    }
+    MICROTCL_FREE(order);
+    MICROTCL_FREE(sort.integers);
+    MICROTCL_FREE(sort.reals);
+    MICROTCL_FREE(sort.items);
+    return result;
+}
+
+static TCL_Result MicroTCL_CmdLreverse(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    if (argc != 2) {
+        return TCL_WrongArgs(tcl, "lreverse list");
+    }
+    int count = 0;
+    char** items = TCL_SplitList(tcl, argv[1], &count);
+    if (items == NULL) {
+        return TCL_ERROR;
+    }
+    for (int i = 0; i < count / 2; i++) {
+        char* swap = items[i];
+        items[i] = items[count - 1 - i];
+        items[count - 1 - i] = swap;
+    }
+    TCL_Result result = TCL_SetResultList(tcl, count, (const char* const*)items);
+    MICROTCL_FREE(items);
+    return result;
+}
+
+static TCL_Result MicroTCL_CmdLrepeat(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    int count = 0;
+    if (argc < 2) {
+        return TCL_WrongArgs(tcl, "lrepeat count ?value ...?");
+    }
+    if (TCL_ParseInt(tcl, argv[1], &count) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    if (count < 0) {
+        return TCL_Error(tcl, "bad count \"%s\": must be integer >= 0", argv[1]);
+    }
+    MicroTCL_String list = MicroTCL_StringNew(tcl);
+    int ok = 1;
+    for (int i = 0; i < count && ok; i++) {
+        for (int j = 2; j < argc && ok; j++) {
+            ok = MicroTCL_ListAppend(&list, argv[j]);
+        }
+    }
+    TCL_Result result = ok ? MicroTCL_SetResultLength(tcl, MicroTCL_StringText(&list), list.length) : MicroTCL_OutOfMemory(tcl);
+    MicroTCL_StringFree(&list);
+    return result;
+}
+
 static TCL_Result MicroTCL_CmdLrange(TCL* tcl, int argc, const char* argv[], void* userdata) {
     (void)userdata;
     if (argc != 4) {
@@ -5872,6 +6122,10 @@ MICROTCL_API TCL* TCL_Init(void) {
 #endif
 #ifndef MICROTCL_NO_LISTS
         {"lrange", MicroTCL_CmdLrange, NULL},
+        {"lrepeat", MicroTCL_CmdLrepeat, NULL},
+        {"lreverse", MicroTCL_CmdLreverse, NULL},
+        {"lsearch", MicroTCL_CmdLsearch, NULL},
+        {"lsort", MicroTCL_CmdLsort, NULL},
 #endif
         {"proc", MicroTCL_CmdProc, NULL},
         {"puts", MicroTCL_CmdPuts, NULL},
