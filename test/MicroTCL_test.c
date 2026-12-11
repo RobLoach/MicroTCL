@@ -802,16 +802,17 @@ static void test_integration(TCL* tcl) {
     // Names: an error passed on keeps the name and line of the script it's in, and an error of a
     // command's own is on the command's line.
     CHECK(TCL_EvalNamed(tcl, "set a 1\nnope", "main.tcl") == TCL_ERROR);
-    CHECK(TCL_GetErrorLine(tcl) == 2 && TCL_GetErrorName(tcl) != NULL && strcmp(TCL_GetErrorName(tcl), "main.tcl") == 0);
+    CHECK(TCL_GetErrorLine(tcl) == 2 && strcmp(TCL_GetErrorName(tcl), "main.tcl") == 0);
     CHECK(TCL_EvalNamed(tcl, "set a 1\nsource inner.tcl {set b 2\n\nnope}", "main.tcl") == TCL_ERROR);
-    CHECK(TCL_GetErrorLine(tcl) == 3 && TCL_GetErrorName(tcl) != NULL && strcmp(TCL_GetErrorName(tcl), "inner.tcl") == 0);
+    CHECK(TCL_GetErrorLine(tcl) == 3 && strcmp(TCL_GetErrorName(tcl), "inner.tcl") == 0);
     CHECK(TCL_EvalNamed(tcl, "set a 1\n\nwrap {set b 2\nnope}", "main.tcl") == TCL_ERROR);
-    CHECK(TCL_GetErrorLine(tcl) == 3 && TCL_GetErrorName(tcl) != NULL && strcmp(TCL_GetErrorName(tcl), "main.tcl") == 0);
+    CHECK(TCL_GetErrorLine(tcl) == 3 && strcmp(TCL_GetErrorName(tcl), "main.tcl") == 0);
     CHECK(strcmp(TCL_GetResult(tcl), "wrapped: invalid command name \"nope\"") == 0);
     CHECK(TCL_Eval(tcl, "nope") == TCL_ERROR);
-    CHECK(TCL_GetErrorLine(tcl) == 1 && TCL_GetErrorName(tcl) == NULL);
+    CHECK(TCL_GetErrorLine(tcl) == 1 && strcmp(TCL_GetErrorName(tcl), "") == 0);
     CHECK(TCL_EvalNamed(tcl, "set a 1", "main.tcl") == TCL_OK);
-    CHECK(TCL_GetErrorLine(tcl) == 0 && TCL_GetErrorName(tcl) == NULL);
+    CHECK(TCL_GetErrorLine(tcl) == 0 && strcmp(TCL_GetErrorName(tcl), "") == 0);
+    CHECK(strcmp(TCL_GetErrorName(NULL), "") == 0);
 
     // TCL_Stop() can't be caught, by catch, a loop or a procedure, and evaluating again works.
     CHECK(TCL_Eval(tcl, "set stopped 0\ncatch {stop}\nset stopped 1") == TCL_STOP);

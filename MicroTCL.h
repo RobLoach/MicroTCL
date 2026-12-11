@@ -313,7 +313,8 @@ MICROTCL_API int TCL_GetErrorLine(TCL* tcl);
  * Get the name, given to TCL_EvalNamed(), of the script that the error is in.
  *
  * @param tcl the interpreter.
- * @returns the name, or NULL when the script had no name, or there was no error.
+ * @returns the name, or "" when the script had no name, or there was no error, so it can always
+ *          be printed.
  * @see TCL_GetErrorLine()
  */
 MICROTCL_API const char* TCL_GetErrorName(TCL* tcl);
@@ -1371,7 +1372,7 @@ MICROTCL_API TCL_Result TCL_Error(TCL* tcl, const char* format, ...) {
 }
 
 MICROTCL_API const char* TCL_GetErrorName(TCL* tcl) {
-    return (tcl != NULL && tcl->errorLine > 0) ? tcl->errorName : NULL;
+    return (tcl != NULL && tcl->errorLine > 0 && tcl->errorName != NULL) ? tcl->errorName : "";
 }
 
 MICROTCL_API TCL_Result TCL_Stop(TCL* tcl) {
