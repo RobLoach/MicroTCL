@@ -2,17 +2,16 @@
 
 [![Tests](https://github.com/RobLoach/MicroTCL/actions/workflows/tests.yml/badge.svg)](https://github.com/RobLoach/MicroTCL/actions/workflows/tests.yml)
 
-A single-header C99 library for a subset of the [Tcl programming language](https://en.wikipedia.org/wiki/Tcl_(programming_language)), to script applications and extend with your own commands with a focus on ease-of-use.
+A single-header C99 library for a subset of the [Tcl programming language](https://en.wikipedia.org/wiki/Tcl_(programming_language)), to script applications and extend with your own commands, with a focus on ease-of-use.
 
 ## Features
 
 - **Single-header**: Drop `MicroTCL.h` into your project
-- **C99**: No dependencies beyond the C standard library, and each part of it can be replaced. Works from C++ too
+- **C99**: No dependencies beyond the C standard library, each part of it replaceable
 - **Tcl syntax**: Braces, quotes, $variables, [command substitution], etc
 - **Commands**: The [core of Tcl](#commands), plus your own
 - **Strings only**: Scripts are evaluated from strings, with no file access
 - **Errors**: Messages match Tcl's, and report the line that failed
-- **Robust**: Tested under sanitizers, including running out of memory at every allocation
 
 ## Usage
 
@@ -33,7 +32,6 @@ In **exactly one** C source file, define the implementation before including the
 
 // Custom command to build a string "Hello %s!"
 static TCL_Result Hello(TCL* tcl, int argc, const char* argv[], void* userdata) {
-    (void)userdata;
     if (argc != 2) {
         return TCL_WrongArgs(tcl, "hello name");
     }
@@ -87,23 +85,19 @@ int TCL_GetErrorLine(TCL* tcl);
 const char* TCL_GetErrorName(TCL* tcl);
 TCL_Result TCL_GetResultInt(TCL* tcl, int* value);
 int TCL_IsComplete(const char* script);
-void TCL_SetCommandLimit(TCL* tcl, int limit);
-void TCL_SetDepthLimit(TCL* tcl, int limit);
-void TCL_SetStringLimit(TCL* tcl, int limit);
 void TCL_SetOutput(TCL* tcl, TCL_OutputFunc func, void* userdata);
 void TCL_SetTrace(TCL* tcl, TCL_TraceFunc func, void* userdata);
 
 // Variables
 const char* TCL_GetVar(TCL* tcl, const char* name);
+TCL_Result TCL_GetVarInt(TCL* tcl, const char* name, int* value);
+TCL_Result TCL_GetVarFloat(TCL* tcl, const char* name, float* value);
 TCL_Result TCL_SetVar(TCL* tcl, const char* name, const char* value);
 TCL_Result TCL_SetVarInt(TCL* tcl, const char* name, int value);
-TCL_Result TCL_GetVarInt(TCL* tcl, const char* name, int* value);
 TCL_Result TCL_SetVarFloat(TCL* tcl, const char* name, float value);
-TCL_Result TCL_GetVarFloat(TCL* tcl, const char* name, float* value);
 
 // Custom Commands
 TCL_Result TCL_CreateCommand(TCL* tcl, const char* name, TCL_CommandFunc func, void* userdata, TCL_DeleteFunc deleteFunc);
-TCL_Result TCL_CreateCommands(TCL* tcl, const TCL_CommandDef* commands, int count);
 TCL_Result TCL_CheckArgs(TCL* tcl, int argc, int minimum, int maximum, const char* usage);
 TCL_Result TCL_ParseInt(TCL* tcl, const char* text, int* value);
 TCL_Result TCL_SetResult(TCL* tcl, const char* text);
@@ -112,8 +106,6 @@ TCL_Result TCL_SetResultInt(TCL* tcl, int value);
 TCL_Result TCL_SetResultFloat(TCL* tcl, float value);
 TCL_Result TCL_SetResultList(TCL* tcl, int count, const char* const* items);
 TCL_Result TCL_Error(TCL* tcl, const char* format, ...);
-TCL_Result TCL_WrongArgs(TCL* tcl, const char* usage);
-TCL_Result TCL_Stop(TCL* tcl);
 ```
 
 ## Writing commands
