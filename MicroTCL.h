@@ -306,11 +306,14 @@ MICROTCL_API const char* TCL_GetResult(TCL* tcl);
  *
  * It's the line of the innermost command that failed, where it's written in the script, even
  * within the {braced} body of a command like `if`, `while` or `catch`, or of a procedure defined
- * in the same script, which is the line in its body plus the line its body starts at.
+ * in the same script, which is the line in its body plus the line its body starts at. A procedure
+ * defined by a script given to TCL_EvalNamed() is at its line in that script, with that name,
+ * wherever it's called from.
  *
  * Where it can't be known, it's the line of the command that ran the failing script instead. Like
- * a procedure defined by an earlier TCL_Eval(), which is reported where it was called, or a script
- * put together by substitutions or `eval`, or with a backslash and newline within braces.
+ * a procedure defined by an earlier TCL_Eval() without a name, which is reported where it was
+ * called, or a script put together by substitutions or `eval`, or with a backslash and newline
+ * within braces.
  *
  * When a command evaluates another script, like a command that loads and runs a file, and passes
  * on its error, the error keeps its line, and name, from that script. When the command sets an
@@ -1122,7 +1125,8 @@ typedef struct MicroTCL_Proc {
     int count;
     int references;
     int line; /* The line its body starts at, in the script that defined it, or 0 if it isn't known. */
-    unsigned int script; /* The TCL_Eval() that defined it, so the line is only used within it. */
+    unsigned int script; /* The TCL_Eval() that defined it, so the line is only used within it, without a file. */
+    char* file; /* A copy of the name of the script that defined it, given to TCL_EvalNamed(), or NULL. */
 } MicroTCL_Proc;
 
 /*
@@ -4261,6 +4265,7 @@ static void MicroTCL_ReleaseProc(void* userdata) {
         MICROTCL_FREE(proc->params);
         MICROTCL_FREE(proc->name);
         MICROTCL_FREE(proc->body);
+        MICROTCL_FREE(proc->file);
         MICROTCL_FREE(proc);
     }
 }
@@ -4326,10 +4331,20 @@ static TCL_Result MicroTCL_CallProc(TCL* tcl, int argc, const char* argv[], void
     }
 
     if (result == TCL_OK) {
-        // Its body's line is only known within the TCL_Eval() that defined it, otherwise an error
-        // in it is at the line that called it.
-        int line = (proc->script == tcl->script) ? proc->line : 0;
+        // An error in its body is at its line in the script that defined it, like "lib.tcl:5", even
+        // when another script calls it, as long as that script was named. Without a name, the line
+        // is only known within the TCL_Eval() that defined it, otherwise it's the line that called it.
+        unsigned int outerScript = tcl->script;
+        const char* outerName = tcl->scriptName;
+        int line = 0;
+        if (proc->line > 0 && (proc->script == tcl->script || proc->file != NULL)) {
+            line = proc->line;
+            tcl->script = proc->script;
+            tcl->scriptName = proc->file;
+        }
         result = MicroTCL_EvalScript(tcl, proc->body, 0, line, NULL);
+        tcl->script = outerScript;
+        tcl->scriptName = outerName;
         if (result == TCL_RETURN) {
             result = TCL_OK;
         }
@@ -4835,7 +4850,8 @@ static TCL_Result MicroTCL_CmdProc(TCL* tcl, int argc, const char* argv[], void*
     proc->references = 1;
     proc->line = (tcl->eval != NULL) ? MicroTCL_WordLine(tcl->eval, argv[3]) : 0;
     proc->script = tcl->script;
-    if (proc->name == NULL || proc->body == NULL || proc->params == NULL) {
+    proc->file = (tcl->scriptName != NULL) ? MicroTCL_StrDup(tcl->scriptName, MICROTCL_STRLEN(tcl->scriptName)) : NULL;
+    if (proc->name == NULL || proc->body == NULL || proc->params == NULL || (tcl->scriptName != NULL && proc->file == NULL)) {
         MICROTCL_FREE(params);
         MicroTCL_ReleaseProc(proc);
         return MicroTCL_OutOfMemory(tcl);

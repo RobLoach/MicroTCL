@@ -268,6 +268,21 @@ static void test_error_line(TCL* tcl) {
     CHECK(TCL_DeleteCommand(tcl, "loops"));
     CHECK(TCL_DeleteCommand(tcl, "later"));
 
+    // Unless it was defined by a named script, when it's at its line there, wherever it's called from.
+    CHECK(TCL_EvalNamed(tcl, "# lib\n\nproc named {} {\n  set a 1\n  nope\n}", "lib.tcl") == TCL_OK);
+    CHECK(TCL_EvalNamed(tcl, "set a 1\nnamed", "main.tcl") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 5 && strcmp(TCL_GetErrorName(tcl), "lib.tcl") == 0);
+    CHECK(TCL_Eval(tcl, "named") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 5 && strcmp(TCL_GetErrorName(tcl), "lib.tcl") == 0);
+    CHECK(TCL_EvalNamed(tcl, "proc caller {} {\n\n  named\n}\ncaller", "other.tcl") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 5 && strcmp(TCL_GetErrorName(tcl), "lib.tcl") == 0);
+    CHECK(TCL_EvalNamed(tcl, "proc built {} [list nope]", "lib.tcl") == TCL_OK);
+    CHECK(TCL_EvalNamed(tcl, "\nbuilt", "main.tcl") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 2 && strcmp(TCL_GetErrorName(tcl), "main.tcl") == 0);
+    CHECK(TCL_DeleteCommand(tcl, "named"));
+    CHECK(TCL_DeleteCommand(tcl, "caller"));
+    CHECK(TCL_DeleteCommand(tcl, "built"));
+
     // An error in a script that a command evaluates keeps its line from that script.
     CHECK(TCL_CreateCommand(tcl, "run", test_run, NULL, NULL) == TCL_OK);
     CHECK(TCL_Eval(tcl, "set a 1\nrun {set b 2\nset c 3\nnope}") == TCL_ERROR);
