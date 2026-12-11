@@ -63,12 +63,13 @@ Hello, World!
 | Group | Commands |
 | --- | --- |
 | Variables | `set`, `unset`, `incr`, `append`, `global`, `info exists` |
+| Introspection | `info commands`, `info complete` |
 | Control Flow | `if`, `switch`, `while`, `for`, `foreach`, `break`, `continue` |
 | Procedures | `proc`, `return`, `upvar`, `uplevel` |
 | Evaluation | `eval`, `catch`, `error` |
 | Math | `expr`, with Tcl's operators, including `?:`, `eq`, `ne`, `in` and `ni`, and the functions `abs`, `bool`, `double`, `int`, `max`, `min`, `round`, `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log`, `log10`, `pow`, `floor`, `ceil`, `fmod` and `hypot` |
 | Lists | `list`, `llength`, `lindex`, `lrange`, `lappend`, `lassign`, `concat`, `join`, `split` |
-| Strings | `string`, with `compare`, `equal`, `first`, `index`, `last`, `length`, `match`, `range`, `repeat`, `tolower`, `toupper`, `trim`, `trimleft` and `trimright` |
+| Strings | `string`, with `compare`, `equal`, `first`, `index`, `is`, `last`, `length`, `map`, `match`, `range`, `repeat`, `tolower`, `toupper`, `trim`, `trimleft` and `trimright` |
 | Formatting | `format`, like `sprintf()`, with flags, widths, precisions and `%n$` positions |
 | Input and Output | `puts`, `gets stdin` |
 
@@ -183,7 +184,7 @@ To leave out `stdio.h`, define either:
 
 - Whole numbers are C `int`s, and wrap around rather than growing
 - Other numbers are `float`s, rather than `double`s, so they have about 7 significant digits
-- Strings are bytes, so `string length` counts bytes rather than characters
+- Strings are bytes, so `string length` counts bytes rather than characters, and `string is` classes, like `alpha`, are ASCII. `string is` has `-strict`, but not `-failindex`
 - Arrays are variables named like `name(index)`, without the `array` command
 - `**` only takes whole exponents, though `pow()` takes any
 - `format`'s `l` size is accepted, but numbers are always `int`s
