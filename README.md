@@ -218,6 +218,8 @@ make -C examples/web
 python3 -m http.server -d examples/web
 ```
 
+Each release publishes it to the `gh-pages` branch, with `npm run deploy` in `examples/web`.
+
 ## Build
 
 Builds `tclsh` and the examples, and runs the tests:

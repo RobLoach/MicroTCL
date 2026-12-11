@@ -1,0 +1,12 @@
+{
+  "name": "microtcl-playground",
+  "private": true,
+  "description": "MicroTCL's web playground, which runs tclsh in the browser.",
+  "scripts": {
+    "build": "make",
+    "deploy": "gh-pages --dist . --src \"{index.html,playground.js,worker.js,tclsh.mjs,tclsh.wasm}\" --dotfiles --nojekyll --message \"Deploy the playground\""
+  },
+  "devDependencies": {
+    "gh-pages": "^6.3.0"
+  }
+}
