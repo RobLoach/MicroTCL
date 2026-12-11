@@ -25,6 +25,7 @@
         .output { position: relative; min-height: 16rem; margin-bottom: var(--pico-spacing); }
         #output { position: absolute; inset: 0; margin: 0; overflow: auto; padding: var(--pico-spacing); white-space: pre-wrap; }
         #output .stderr { color: var(--pico-del-color); }
+        #commands code { white-space: nowrap; }
     </style>
 </head>
 <body>
@@ -32,7 +33,7 @@
         <nav>
             <ul><li><h1>MicroTCL Playground</h1></li></ul>
             <ul>
-                <li><a href="https://github.com/RobLoach/MicroTCL#commands">Commands</a></li>
+                <li><a id="commands-open" href="https://github.com/RobLoach/MicroTCL#commands">Commands</a></li>
                 <li><a href="https://github.com/RobLoach/MicroTCL">GitHub</a></li>
             </ul>
         </nav>
@@ -63,6 +64,63 @@
             </div>
         </div>
     </main>
+    <dialog id="commands">
+        <article>
+            <header>
+                <button id="commands-close" aria-label="Close" rel="prev"></button>
+                <p><strong>Commands</strong></p>
+            </header>
+            <div class="overflow-auto">
+                <table class="striped">
+                    <tbody>
+                        <tr>
+                            <th scope="row">Variables</th>
+                            <td><code>set</code>, <code>unset</code>, <code>incr</code>, <code>append</code>, <code>global</code>, <code>info exists</code></td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Introspection</th>
+                            <td><code>info commands</code>, <code>info complete</code></td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Control flow</th>
+                            <td><code>if</code>, <code>switch</code>, <code>while</code>, <code>for</code>, <code>foreach</code>, <code>break</code>, <code>continue</code></td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Procedures</th>
+                            <td><code>proc</code>, <code>return</code>, <code>upvar</code>, <code>uplevel</code></td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Evaluation</th>
+                            <td><code>eval</code>, <code>catch</code>, <code>error</code></td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Math</th>
+                            <td><code>expr</code>, with Tcl's operators, including <code>?:</code>, <code>eq</code>, <code>ne</code>, <code>in</code> and <code>ni</code>, and the functions <code>abs</code>, <code>bool</code>, <code>double</code>, <code>int</code>, <code>max</code>, <code>min</code>, <code>round</code>, <code>sqrt</code>, <code>sin</code>, <code>cos</code>, <code>tan</code>, <code>asin</code>, <code>acos</code>, <code>atan</code>, <code>atan2</code>, <code>exp</code>, <code>log</code>, <code>log10</code>, <code>pow</code>, <code>floor</code>, <code>ceil</code>, <code>fmod</code>, <code>hypot</code></td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Lists</th>
+                            <td><code>list</code>, <code>llength</code>, <code>lindex</code>, <code>lrange</code>, <code>lappend</code>, <code>lassign</code>, <code>lsearch</code>, <code>lsort</code>, <code>lreverse</code>, <code>lrepeat</code>, <code>concat</code>, <code>join</code>, <code>split</code></td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Strings</th>
+                            <td><code>string</code>, with <code>compare</code>, <code>equal</code>, <code>first</code>, <code>index</code>, <code>is</code>, <code>last</code>, <code>length</code>, <code>map</code>, <code>match</code>, <code>range</code>, <code>repeat</code>, <code>tolower</code>, <code>toupper</code>, <code>trim</code>, <code>trimleft</code>, <code>trimright</code></td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Formatting</th>
+                            <td><code>format</code>, like <code>sprintf()</code>, with flags, widths, precisions and <code>%n$</code> positions</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">Input and output</th>
+                            <td><code>puts</code>, <code>gets stdin</code></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <footer>
+                <small>MicroTCL is a subset of Tcl. See <a href="https://github.com/RobLoach/MicroTCL#differences-from-tcl">how it differs</a>.</small>
+            </footer>
+        </article>
+    </dialog>
     <footer class="container">
         <small><span id="version"></span>Runs <a href="https://github.com/RobLoach/MicroTCL/blob/main/bin/tclsh.c">tclsh</a> in your browser with WebAssembly.</small>
     </footer>
