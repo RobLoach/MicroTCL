@@ -395,6 +395,23 @@ static void test_expr(TCL* tcl) {
     EVAL_ERROR("expr {\"x\" && 1}", "expected boolean value but got \"x\"");
     EVAL_ERROR("expr {}", "empty expression\nin expression \"\"");
     EVAL_ERROR("expr {[error boom]}", "boom");
+
+    // Math functions, of floats.
+    EVAL("expr {sqrt(16)}", "4.0");
+    EVAL("expr {pow(2, 10)}", "1024.0");
+    EVAL("expr {floor(2.7)} + {ceil(-2.3)}", "0.0");
+    EVAL("expr {fmod(7, 3)}", "1.0");
+    EVAL("expr {hypot(3, 4)}", "5.0");
+    EVAL("expr {sin(0) + cos(0) + tan(0) + exp(0) + log(1) + log10(1000)}", "5.0");
+    EVAL("expr {round(atan2(1, 1) * 4 * 1000)}", "3142");
+    EVAL("expr {round(asin(1) * 1000) + round(acos(1) * 1000) + round(atan(1) * 1000)}", "2356");
+    EVAL("expr {int(sqrt(17))}", "4");
+    EVAL_ERROR("expr {sqrt(-1)}", "domain error: argument not in valid range");
+    EVAL_ERROR("expr {log(-1)}", "domain error: argument not in valid range");
+    EVAL_ERROR("expr {sqrt()}", "not enough arguments for math function \"sqrt\"");
+    EVAL_ERROR("expr {atan2(1)}", "not enough arguments for math function \"atan2\"");
+    EVAL_ERROR("expr {sqrt(1, 2)}", "too many arguments for math function \"sqrt\"");
+    EVAL_ERROR("expr {sqrt(\"a\")}", "expected floating-point number but got \"a\"");
 }
 
 static void test_control(TCL* tcl) {
@@ -517,7 +534,29 @@ static void test_strings(TCL* tcl) {
     EVAL("string match {*z*} hello", "0");
     EVAL("string repeat ab 3", "ababab");
     EVAL("string repeat ab 0", "");
-    EVAL_ERROR("string bogus x", "unknown or ambiguous subcommand \"bogus\": must be compare, equal, first, index, last, length, match, range, repeat, tolower, toupper, trim, trimleft, or trimright, with its arguments");
+    EVAL_ERROR("string bogus x", "unknown or ambiguous subcommand \"bogus\": must be compare, equal, first, index, is, last, length, map, match, range, repeat, tolower, toupper, trim, trimleft, or trimright, with its arguments");
+
+    // string map, trying the keys in order.
+    EVAL("string map {a 1 b 2} abcab", "12c12");
+    EVAL("string map {ab X a Y} aab", "YX");
+    EVAL("string map {\"\" X a Y} aa", "YY");
+    EVAL("string map -nocase {A 1} aAa", "111");
+    EVAL("string map {abc Z} ab", "ab");
+    EVAL_ERROR("string map {a} x", "char map list unbalanced");
+    EVAL_ERROR("string map {a b} x y", "bad option \"a b\": must be -nocase");
+    EVAL_ERROR("string map", "wrong # args: should be \"string map ?-nocase? charMap string\"");
+
+    // string is, for values and classes of characters.
+    EVAL("list [string is integer 42] [string is integer 4x] [string is integer 0x10] [string is integer {}] [string is integer -strict {}]", "1 0 1 1 0");
+    EVAL("list [string is double 1.5] [string is double 3] [string is double 1.2.3]", "1 1 0");
+    EVAL("list [string is boolean yes] [string is boolean maybe] [string is true yes] [string is false 0]", "1 0 1 1");
+    EVAL("list [string is list {a b {c}}] [string is list \"a \\{b\"]", "1 0");
+    EVAL("list [string is alpha abc] [string is alpha ab1] [string is digit 123] [string is alnum a1]", "1 0 1 1");
+    EVAL("list [string is upper ABC] [string is lower abc] [string is xdigit 0fA] [string is space \" \\t\\n\"]", "1 1 1 1");
+    EVAL("list [string is punct !?] [string is punct a!] [string is print {a b}] [string is graph {a b}]", "1 0 1 0");
+    EVAL("list [string is control \\x01] [string is wordchar a_1] [string is ascii abc]", "1 1 1");
+    EVAL_ERROR("string is foo x", "bad class \"foo\": must be alnum, alpha, ascii, control, boolean, digit, double, entier, false, graph, integer, list, lower, print, punct, space, true, upper, wideinteger, wordchar, or xdigit");
+    EVAL_ERROR("string is integer", "wrong # args: should be \"string is class ?-strict? str\"");
 }
 
 static void test_format(TCL* tcl) {
@@ -944,12 +983,66 @@ static void test_integration(TCL* tcl) {
 #endif
 }
 
+static void test_switch(TCL* tcl) {
+    EVAL("switch b {a {set r A} b {set r B} default {set r D}}", "B");
+    EVAL("switch z {a {set r A} default {set r D}}", "D");
+    EVAL("switch z {a {set r A}}", "");
+    EVAL("switch b a {set r A} b {set r B}", "B");
+    EVAL("switch -glob abc {a* {set r 1} default {set r 2}}", "1");
+    EVAL("switch -exact a* {a* {set r 1} default {set r 2}}", "1");
+    EVAL("switch -- -x -x {set r X} default {set r D}", "X");
+    EVAL("switch b {a - b - c {set r ABC} d {set r D}}", "ABC");
+    EVAL("switch a {default {set r 1} a {set r 2}}", "2");
+    EVAL("switch default {default {set r 1}}", "1");
+    EVAL_ERROR("switch c {a - b - c -}", "no body specified for pattern \"c\"");
+    EVAL_ERROR("switch b {a {} b}", "extra switch pattern with no body");
+    EVAL_ERROR("switch -regexp a {a {set r 1}}", "bad option \"-regexp\": must be -exact, -glob, or --");
+    EVAL_ERROR("switch x", "wrong # args: should be \"switch ?-option ...? string ?pattern body ...? ?default body?\"");
+}
+
+static void test_info(TCL* tcl) {
+    EVAL("info commands se?", "set");
+    EVAL("info commands nonexist*", "");
+    EVAL("expr {[llength [info commands]] > 30}", "1");
+    EVAL("list [info complete {set x [}] [info complete {set x 1}]", "0 1");
+    EVAL("set known 1; list [info exists known] [info exists unknown]", "1 0");
+    EVAL_ERROR("info complete", "wrong # args: should be \"info complete command\"");
+    EVAL_ERROR("info exists a b", "wrong # args: should be \"info exists varName\"");
+    EVAL_ERROR("info bogus", "unknown or ambiguous subcommand \"bogus\": must be commands, complete, or exists");
+}
+
+static void test_scopes(TCL* tcl) {
+    EVAL("proc inc {name} {upvar $name v; incr v}; set n 5; inc n; set n", "6");
+    EVAL("proc setit {} {upvar 1 made m; set m 7}; setit; set made", "7");
+    EVAL("proc g {} {upvar #0 gv x; set x 9}; g; set gv", "9");
+    EVAL("proc a {} {b}; proc b {} {upvar 2 top t; set t 3}; a; set top", "3");
+    EVAL("proc outer {} {set loc 1; inner; set loc}; proc inner {} {upvar loc l; incr l 10}; outer", "11");
+    EVAL("proc arr {} {upvar ar(k) e; set e v}; arr; set ar(k)", "v");
+    EVAL("proc noexist {} {upvar zzz q; info exists q}; noexist", "0");
+    EVAL("proc relink {} {upvar a1 x; upvar b1 x; set x 1}; relink; set b1", "1");
+    EVAL_ERROR("upvar 0 xx xx", "can't upvar from variable to itself");
+    EVAL_ERROR("proc u {} {upvar 5 x y}; u", "bad level \"5\"");
+    EVAL_ERROR("proc u3 {} {set y 1; upvar 1 x y}; u3", "variable \"y\" already exists");
+
+    EVAL("proc lv {} {uplevel {set fromup 42}}; lv; set fromup", "42");
+    EVAL("proc lv2 {} {uplevel 1 set fromup2 43}; lv2; set fromup2", "43");
+    EVAL("proc lv3 {} {lv4}; proc lv4 {} {uplevel #0 {set g0 1}; uplevel 2 {set g1 2}}; lv3; list $g0 $g1", "1 2");
+    EVAL("proc repeat {n body} {for {set i 0} {$i < $n} {incr i} {uplevel 1 $body}}; set c 0; repeat 3 {incr c}; set c", "3");
+    EVAL("uplevel #0 {set gg 5}; set gg", "5");
+    EVAL("proc e {} {uplevel 1 {error boom}}; catch e m; set m", "boom");
+    EVAL_ERROR("uplevel 1 {set x 1}", "bad level \"1\"");
+    EVAL_ERROR("uplevel", "wrong # args: should be \"uplevel ?level? command ?arg ...?\"");
+}
+
 /* Runs everything, which is also run while memory runs out at each point. */
 static void test_all(TCL* tcl) {
     test_parsing(tcl);
     test_error_line(tcl);
     test_expr(tcl);
     test_control(tcl);
+    test_switch(tcl);
+    test_scopes(tcl);
+    test_info(tcl);
     test_procs(tcl);
     test_lists(tcl);
     test_strings(tcl);

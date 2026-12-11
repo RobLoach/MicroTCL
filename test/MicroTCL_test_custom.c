@@ -150,6 +150,7 @@ static int custom_vsnprintf(char* buffer, size_t size, const char* format, va_li
 
 #define MICROTCL_NO_STDIO
 #define MICROTCL_NO_FORMAT
+#define MICROTCL_NO_MATH
 #define MICROTCL_MALLOC(size) custom_malloc(size)
 #define MICROTCL_FREE(memory) custom_free(memory)
 #define MICROTCL_STRLEN(text) custom_strlen(text)

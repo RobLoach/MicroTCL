@@ -22,6 +22,10 @@ include(GNUInstallDirs)
 # MicroTCL, as MicroTCL::MicroTCL, the same whether it's from find_package() or FetchContent.
 add_library(MicroTCL INTERFACE)
 add_library(MicroTCL::MicroTCL ALIAS MicroTCL)
+# The expr math functions, like sqrt(), are in a library of their own on some systems.
+if (UNIX)
+    target_link_libraries(MicroTCL INTERFACE m)
+endif()
 target_include_directories(MicroTCL INTERFACE
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
