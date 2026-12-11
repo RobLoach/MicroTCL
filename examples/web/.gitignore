@@ -1,3 +1,4 @@
 tclsh.mjs
 tclsh.wasm
 node_modules
+.playwright-cli
