@@ -250,13 +250,19 @@ share.addEventListener('click', async () => {
     }
 });
 
-// Ctrl+Enter runs the script, and Tab indents rather than leaving the editor.
+// Ctrl+Enter runs the script from any of its fields.
+for (const field of [script, args, input]) {
+    field.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+            event.preventDefault();
+            start();
+        }
+    });
+}
+
+// Tab indents rather than leaving the editor.
 script.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-        event.preventDefault();
-        start();
-    }
-    else if (event.key === 'Tab' && !event.shiftKey) {
+    if (event.key === 'Tab' && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
         event.preventDefault();
         script.setRangeText('    ', script.selectionStart, script.selectionEnd, 'end');
     }
@@ -265,3 +271,11 @@ script.addEventListener('keydown', (event) => {
 if (!loadLink()) {
     load(examples[0]);
 }
+
+// MicroTCL's version, from tclsh itself, for the footer.
+const versionWorker = new Worker('worker.js', { type: 'module' });
+versionWorker.onmessage = (event) => {
+    document.getElementById('version').textContent = `MicroTCL ${event.data.text}. `;
+    versionWorker.terminate();
+};
+versionWorker.postMessage({ version: true });
