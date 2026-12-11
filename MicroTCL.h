@@ -2524,12 +2524,9 @@ MICROTCL_API TCL_Result TCL_EvalNamed(TCL* tcl, const char* script, const char* 
 
 /* Numbers */
 
-/* Parses a whole number that fits in an int, allowing whitespace around it, and 0x, 0o and 0b prefixes. */
-static int MicroTCL_ParseInt(const char* text, int* value) {
+/* Parses a whole number that fits in an int from the start of text, with 0x, 0o and 0b prefixes, and where it stopped. */
+static int MicroTCL_ParseIntPrefix(const char* text, const char** end, int* value) {
     const char* p = text;
-    while (MicroTCL_IsSpace(*p) || *p == '\n') {
-        p++;
-    }
     int negative = 0;
     if (*p == '+' || *p == '-') {
         negative = *p == '-';
@@ -2565,14 +2562,29 @@ static int MicroTCL_ParseInt(const char* text, int* value) {
     if (p == digits) {
         return 0;
     }
+    // INT_MIN's magnitude doesn't fit in an int, so it's negated as unsigned, then converted back.
+    *value = (negative && result > 0) ? -(int)(result - 1U) - 1 : (int)result;
+    *end = p;
+    return 1;
+}
+
+/* Parses a whole number that fits in an int, allowing whitespace around it, and 0x, 0o and 0b prefixes. */
+static int MicroTCL_ParseInt(const char* text, int* value) {
+    const char* p = text;
+    while (MicroTCL_IsSpace(*p) || *p == '\n') {
+        p++;
+    }
+    int number = 0;
+    if (!MicroTCL_ParseIntPrefix(p, &p, &number)) {
+        return 0;
+    }
     while (MicroTCL_IsSpace(*p) || *p == '\n') {
         p++;
     }
     if (*p != '\0') {
         return 0;
     }
-    // INT_MIN's magnitude doesn't fit in an int, so it's negated as unsigned, then converted back.
-    *value = (negative && result > 0) ? -(int)(result - 1U) - 1 : (int)result;
+    *value = number;
     return 1;
 }
 
@@ -3128,23 +3140,42 @@ MICROTCL_API TCL_Result TCL_SetResultList(TCL* tcl, int count, const char* const
 }
 
 #if !defined(MICROTCL_NO_LISTS) || !defined(MICROTCL_NO_STRING)
-/* Parses an index into something of the given length, like 2, end or end-1. */
+/* Parses an index into something of the given length, like 2, 1+1, end or end-1. */
 static TCL_Result MicroTCL_GetIndex(TCL* tcl, const char* text, int length, int* index) {
-    int offset = 0;
+    int base = 0;
+    const char* p = NULL;
     if (text[0] == 'e' && text[1] == 'n' && text[2] == 'd') {
-        if (text[3] != '\0' && ((text[3] != '-' && text[3] != '+') || !MicroTCL_ParseInt(text + 4, &offset))) {
-            return TCL_Error(tcl, "bad index \"%s\": must be integer?[+-]integer? or end?[+-]integer?", text);
-        }
-        // Past the ends of an int is past the ends of anything, so it stops there rather than overflowing.
-        if (text[3] == '-') {
-            offset = (offset == INT_MIN) ? INT_MAX : -offset;
-        }
-        int end = length - 1;
-        *index = (offset > 0 && end > INT_MAX - offset) ? INT_MAX : (offset < 0 && end < INT_MIN - offset) ? INT_MIN : end + offset;
+        base = length - 1;
+        p = text + 3;
+    }
+    else if (MicroTCL_ParseInt(text, index)) {
         return TCL_OK;
     }
-    if (!MicroTCL_ParseInt(text, index)) {
+    else if (!MicroTCL_ParseIntPrefix(text, &p, &base)) {
+        p = NULL;
+    }
+
+    // Then + or - and an integer, like the -1 in end-1 or the +1 in 2+1. As in Tcl 8.6, that integer may have
+    // its own sign, so end--1 is end+1 and 1+-1 is 0, but there's no whitespace around the + or -.
+    int offset = 0;
+    int subtract = 0;
+    if (p != NULL && *p != '\0') {
+        const char* end = p;
+        subtract = *p == '-';
+        if ((*p != '-' && *p != '+') || !MicroTCL_ParseIntPrefix(p + 1, &end, &offset) || *end != '\0') {
+            p = NULL;
+        }
+    }
+    if (p == NULL) {
         return TCL_Error(tcl, "bad index \"%s\": must be integer?[+-]integer? or end?[+-]integer?", text);
+    }
+
+    // Past the ends of an int is past the ends of anything, so it stops there rather than overflowing.
+    if (subtract) {
+        *index = (offset < 0 && base > INT_MAX + offset) ? INT_MAX : (offset > 0 && base < INT_MIN + offset) ? INT_MIN : base - offset;
+    }
+    else {
+        *index = (offset > 0 && base > INT_MAX - offset) ? INT_MAX : (offset < 0 && base < INT_MIN - offset) ? INT_MIN : base + offset;
     }
     return TCL_OK;
 }

@@ -518,6 +518,29 @@ static void test_lists(TCL* tcl) {
     EVAL_ERROR("llength {a {b}c}", "list element in braces followed by \"c\" instead of space");
     EVAL_ERROR("lindex {a} bogus", "bad index \"bogus\": must be integer?[+-]integer? or end?[+-]integer?");
 
+    // Indexes with an offset, like integer+integer, integer-integer and end-integer.
+    EVAL("list [lindex {a b c} 0+1] [lindex {a b c} 1-1] [lindex {a b c} end-0] [lindex {a b c} end+1] [lindex {a b c} -1+1]", "b a c {} a");
+    EVAL("set i 2; list [lindex {a b c} $i-1] [lindex {a b c} end-$i] [lindex {a b c} 0x1+1] [lindex {a b c} { 1 }]", "b a c b");
+    EVAL("list [string index abc 1+1] [string range abcdef 0+1 end-1] [string first a abca 0+1] [string last a abca 4-2]", "c bcde 3 0");
+    EVAL("lrange {a b c d} 1+0 end-1", "b c");
+    EVAL("list [lindex {a b c} 2147483647+1] [lindex {a b c} -2147483648-1] [lindex {a b c} end+2147483647] [lindex {a b c} end-2147483647]", "{} {} {} {}");
+    EVAL("lrange {a b c} -2147483648-2147483647 2147483647+2147483647", "a b c");
+    EVAL("list [lindex {a b c} end--1] [lindex {a b c} end+-1] [lindex {a b c} 1++1] [lindex {a b c} 1+-1] [lindex {a b c} 1--1] [lindex {a b c} -1--2]", "{} b c a c b");
+    EVAL("list [lindex {a b c} -2147483648--2147483648] [lindex {a b c} end--2147483648] [lindex {a b c} 0--2147483648]", "a {} {}");
+    EVAL_ERROR("lindex {a} 1+-", "bad index \"1+-\": must be integer?[+-]integer? or end?[+-]integer?");
+    EVAL_ERROR("lindex {a} {end+- 1}", "bad index \"end+- 1\": must be integer?[+-]integer? or end?[+-]integer?");
+    EVAL_ERROR("lindex {a} 1+++1", "bad index \"1+++1\": must be integer?[+-]integer? or end?[+-]integer?");
+    EVAL_ERROR("lindex {a} 1+", "bad index \"1+\": must be integer?[+-]integer? or end?[+-]integer?");
+    EVAL_ERROR("lindex {a} +", "bad index \"+\": must be integer?[+-]integer? or end?[+-]integer?");
+    EVAL_ERROR("lindex {a} end-", "bad index \"end-\": must be integer?[+-]integer? or end?[+-]integer?");
+    EVAL_ERROR("lindex {a} {1 + 1}", "bad index \"1 + 1\": must be integer?[+-]integer? or end?[+-]integer?");
+    EVAL_ERROR("lindex {a} {end- 1}", "bad index \"end- 1\": must be integer?[+-]integer? or end?[+-]integer?");
+    EVAL_ERROR("lindex {a} 1+1+1", "bad index \"1+1+1\": must be integer?[+-]integer? or end?[+-]integer?");
+    EVAL_ERROR("lindex {a} end-1-1", "bad index \"end-1-1\": must be integer?[+-]integer? or end?[+-]integer?");
+    EVAL_ERROR("lindex {a} 2147483648+0", "bad index \"2147483648+0\": must be integer?[+-]integer? or end?[+-]integer?");
+    EVAL_ERROR("lindex {a} endx", "bad index \"endx\": must be integer?[+-]integer? or end?[+-]integer?");
+    EVAL_ERROR("string index abc 1*1", "bad index \"1*1\": must be integer?[+-]integer? or end?[+-]integer?");
+
     EVAL("lsearch {apple banana cherry} b*", "1");
     EVAL("lsearch -exact {a* b} a*", "0");
     EVAL("lsearch {a b c} z", "-1");
