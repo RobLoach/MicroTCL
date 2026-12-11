@@ -643,7 +643,10 @@ MICROTCL_API TCL_Result TCL_GetVarBoolean(TCL* tcl, const char* name, int* value
 MICROTCL_API int TCL_UnsetVar(TCL* tcl, const char* name);
 
 /**
- * Parse a whole number, like "42", "-7" or "0x1f", setting an error on failure.
+ * Parse a whole number, like "42", "-7" or "0x1f", setting an error on failure. Decimal numbers
+ * go from INT_MIN to INT_MAX. Hex, octal and binary ones, with 0x, 0o and 0b, go up to UINT_MAX
+ * and are the int with the same bits, as in C, so "0xFF0000FF", a colour, is -16776961, which
+ * `format 0x%08X` writes back as 0xFF0000FF.
  *
  * @param tcl the interpreter, for the error message.
  * @param text the text to parse.
@@ -2524,9 +2527,18 @@ MICROTCL_API TCL_Result TCL_EvalNamed(TCL* tcl, const char* script, const char* 
 
 /* Numbers */
 
-/* Parses a whole number that fits in an int, allowing whitespace around it, and 0x, 0o and 0b prefixes. */
-static int MicroTCL_ParseInt(const char* text, int* value) {
+/*
+ * Parses a whole number that fits in an int, allowing whitespace around it, and 0x, 0o and 0b
+ * prefixes. Decimal numbers go from INT_MIN to INT_MAX. The others go up to UINT_MAX, as in C, and
+ * become the int with the same bits, so 0xFF0000FF, a colour, is -16776961, and 0xFFFFFFFF is -1.
+ * A minus sign negates them, wrapping around, as expr's - does. tooLarge, when given, is set to
+ * whether it failed only because the number is too large.
+ */
+static int MicroTCL_ParseIntRange(const char* text, int* value, int* tooLarge) {
     const char* p = text;
+    if (tooLarge != NULL) {
+        *tooLarge = 0;
+    }
     while (MicroTCL_IsSpace(*p) || *p == '\n') {
         p++;
     }
@@ -2549,15 +2561,16 @@ static int MicroTCL_ParseInt(const char* text, int* value) {
         p += 2;
     }
     const char* digits = p;
-    unsigned int limit = negative ? 0U - (unsigned int)INT_MIN : (unsigned int)INT_MAX;
+    unsigned int limit = (base != 10) ? ~0U : negative ? 0U - (unsigned int)INT_MIN : (unsigned int)INT_MAX;
     unsigned int result = 0;
+    int overflow = 0;
     for (;;) {
         int digit = MicroTCL_HexValue(*p);
         if (digit < 0 || (unsigned int)digit >= base) {
             break;
         }
         if (result > (limit - (unsigned int)digit) / base) {
-            return 0;
+            overflow = 1;
         }
         result = result * base + (unsigned int)digit;
         p++;
@@ -2568,12 +2581,22 @@ static int MicroTCL_ParseInt(const char* text, int* value) {
     while (MicroTCL_IsSpace(*p) || *p == '\n') {
         p++;
     }
-    if (*p != '\0') {
+    if (*p != '\0' || overflow) {
+        if (tooLarge != NULL) {
+            *tooLarge = overflow && *p == '\0';
+        }
         return 0;
     }
-    // INT_MIN's magnitude doesn't fit in an int, so it's negated as unsigned, then converted back.
-    *value = (negative && result > 0) ? -(int)(result - 1U) - 1 : (int)result;
+    if (negative) {
+        result = 0U - result;
+    }
+    // The int with the same bits, without converting a number larger than INT_MAX to an int.
+    *value = (result <= (unsigned int)INT_MAX) ? (int)result : -(int)~result - 1;
     return 1;
+}
+
+static int MicroTCL_ParseInt(const char* text, int* value) {
+    return MicroTCL_ParseIntRange(text, value, NULL);
 }
 
 #ifndef MICROTCL_NO_FLOAT
@@ -3553,6 +3576,71 @@ static int MicroTCL_ExprFunction(MicroTCL_Expr* expr, const char* name, MicroTCL
 #endif
 }
 
+/*
+ * A number at expr->p, negated when it follows a -, so -2147483648 is INT_MIN rather than the
+ * negation of 2147483648, which is too large for an int. Hex, octal and binary numbers go up to
+ * UINT_MAX, like 0xFF0000FF, and are the int with the same bits. Other whole numbers outside an
+ * int are floats, or an error without them.
+ */
+static int MicroTCL_ExprNumber(MicroTCL_Expr* expr, MicroTCL_Value* out, size_t negative) {
+    const char* p = expr->p;
+    const char* start = p;
+    if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X' || p[1] == 'o' || p[1] == 'O' || p[1] == 'b' || p[1] == 'B')) {
+        p += 2;
+        while (MicroTCL_HexValue(*p) >= 0) {
+            p++;
+        }
+    }
+    else {
+        while (MicroTCL_IsDigit(*p)) {
+            p++;
+        }
+        if (*p == '.') {
+            p++;
+            while (MicroTCL_IsDigit(*p)) {
+                p++;
+            }
+        }
+        if ((*p == 'e' || *p == 'E') && (MicroTCL_IsDigit(p[1]) || ((p[1] == '+' || p[1] == '-') && MicroTCL_IsDigit(p[2])))) {
+            p += 2;
+            while (MicroTCL_IsDigit(*p)) {
+                p++;
+            }
+        }
+    }
+    // Parsed from a copy, with its sign, as it isn't terminated. Only a long one needs the heap.
+    size_t length = (size_t)(p - start);
+    char buffer[32];
+    char* number = (negative + length < sizeof(buffer)) ? buffer : (char*)MICROTCL_MALLOC(negative + length + 1);
+    if (number == NULL) {
+        expr->code = MicroTCL_OutOfMemory(expr->tcl);
+        return 0;
+    }
+    if (negative) {
+        number[0] = '-';
+    }
+    MICROTCL_MEMCPY(number + negative, start, length);
+    number[negative + length] = '\0';
+    MicroTCL_ValueParse(out, number);
+    int tooLarge = 0;
+    if (out->type == MICROTCL_VALUE_STRING) {
+        int ignored;
+        MicroTCL_ParseIntRange(number, &ignored, &tooLarge);
+    }
+    if (number != buffer) {
+        MICROTCL_FREE(number);
+    }
+    if (out->type == MICROTCL_VALUE_STRING) {
+        MicroTCL_ValueInt(out, 0);
+        if (tooLarge) {
+            return MicroTCL_ExprFail(expr, "integer value too large to represent");
+        }
+        return MicroTCL_ExprFail(expr, "invalid number in expression \"%s\"", expr->text);
+    }
+    expr->p = p;
+    return 1;
+}
+
 static int MicroTCL_ExprPrimary(MicroTCL_Expr* expr, MicroTCL_Value* out) {
     MicroTCL_ExprSpace(expr);
     const char* p = expr->p;
@@ -3576,52 +3664,7 @@ static int MicroTCL_ExprPrimary(MicroTCL_Expr* expr, MicroTCL_Value* out) {
 
     // Numbers
     if (MicroTCL_IsDigit(*p) || (*p == '.' && MicroTCL_IsDigit(p[1]))) {
-        const char* start = p;
-        if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X' || p[1] == 'o' || p[1] == 'O' || p[1] == 'b' || p[1] == 'B')) {
-            p += 2;
-            while (MicroTCL_HexValue(*p) >= 0) {
-                p++;
-            }
-        }
-        else {
-            while (MicroTCL_IsDigit(*p)) {
-                p++;
-            }
-            if (*p == '.') {
-                p++;
-                while (MicroTCL_IsDigit(*p)) {
-                    p++;
-                }
-            }
-            if ((*p == 'e' || *p == 'E') && (MicroTCL_IsDigit(p[1]) || ((p[1] == '+' || p[1] == '-') && MicroTCL_IsDigit(p[2])))) {
-                p += 2;
-                while (MicroTCL_IsDigit(*p)) {
-                    p++;
-                }
-            }
-        }
-        // Parsed from a copy, as it isn't terminated. Only a long one needs the heap.
-        size_t length = (size_t)(p - start);
-        char buffer[32];
-        char* number = (length < sizeof(buffer)) ? buffer : MicroTCL_StrDup(start, length);
-        if (number == NULL) {
-            expr->code = MicroTCL_OutOfMemory(expr->tcl);
-            return 0;
-        }
-        if (number == buffer) {
-            MICROTCL_MEMCPY(buffer, start, length);
-            buffer[length] = '\0';
-        }
-        MicroTCL_ValueParse(out, number);
-        if (number != buffer) {
-            MICROTCL_FREE(number);
-        }
-        if (out->type == MICROTCL_VALUE_STRING) {
-            MicroTCL_ValueInt(out, 0);
-            return MicroTCL_ExprFail(expr, "invalid number in expression \"%s\"", expr->text);
-        }
-        expr->p = p;
-        return 1;
+        return MicroTCL_ExprNumber(expr, out, 0);
     }
 
     // $variables, [commands], "strings" and {strings}
@@ -3832,6 +3875,11 @@ static int MicroTCL_ExprUnary(MicroTCL_Expr* expr, MicroTCL_Value* out) {
         return MicroTCL_ExprPrimary(expr, out);
     }
     expr->p++;
+    MicroTCL_ExprSpace(expr);
+    if (op == '-' && (MicroTCL_IsDigit(*expr->p) || (*expr->p == '.' && MicroTCL_IsDigit(expr->p[1])))) {
+        MicroTCL_ValueInt(out, 0);
+        return MicroTCL_ExprNumber(expr, out, 1);
+    }
     MicroTCL_Value value;
     if (!MicroTCL_ExprNest(expr)) {
         return 0;
