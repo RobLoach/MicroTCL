@@ -67,13 +67,14 @@ extern "C" {
  * The built-in commands are `append`, `break`, `catch`, `concat`, `continue`, `error`, `eval`,
  * `expr`, `for`, `foreach`, `format`, `gets stdin`, `global`, `if`, `incr`, `info exists`, `join`,
  * `lappend`, `lassign`, `lindex`, `list`, `llength`, `lrange`, `proc`, `puts`, `return`, `set`,
- * `split`, `string`, `unset` and `while`. `string` has `compare`, `equal`, `first`, `index`,
- * `last`, `length`, `match`, `range`, `repeat`, `tolower`, `toupper`, `trim`, `trimleft` and
- * `trimright`.
+ * `split`, `string`, `switch`, `unset`, `uplevel`, `upvar` and `while`. `string` has `compare`,
+ * `equal`, `first`, `index`, `last`, `length`, `match`, `range`, `repeat`, `tolower`, `toupper`,
+ * `trim`, `trimleft` and `trimright`.
  *
  * `expr` has the arithmetic, comparison, bitwise, logical and `?:` operators, `eq`, `ne`,
  * `in`, `ni`, and the functions `abs`, `bool`, `double`, `int`, `max`, `min` and `round`, where
- * `double` gives a float.
+ * `double` gives a float, and the math functions `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`,
+ * `atan`, `atan2`, `exp`, `log`, `log10`, `pow`, `floor`, `ceil`, `fmod` and `hypot`, of floats.
  *
  * `format` is like sprintf(), with flags, widths, precisions and `%n$` positions.
  *
@@ -81,9 +82,10 @@ extern "C" {
  * - Whole numbers are ints, and wrap around rather than growing. Other numbers are floats.
  * - Strings are bytes, so `string length` counts bytes rather than characters.
  * - Arrays are variables named like `name(index)`, without the `array` command.
- * - `**` only takes whole exponents, and there are no other math functions, like `sqrt`.
+ * - `**` only takes whole exponents, though `pow()` takes any.
  * - `format`'s `l` size is accepted, but numbers are always ints.
- * - There's no `{*}`, namespaces, `upvar`, `uplevel`, `switch`, `regexp`, or `dict`.
+ * - `switch` matches with `-exact` or `-glob`, without `-regexp` or `-nocase`.
+ * - There's no `{*}`, namespaces, `regexp`, or `dict`.
  * - Expression syntax errors are reported more simply.
  */
 
@@ -890,6 +892,12 @@ MICROTCL_API void* TCL_GetUserData(TCL* tcl);
  * - MICROTCL_NO_FORMAT: Leave out the `format` command.
  * - MICROTCL_NO_EXPR_FUNCTIONS: Leave out the `expr` functions, like `abs()` and `round()`.
  * - MICROTCL_NO_IS_COMPLETE: Leave out TCL_IsComplete().
+ * - MICROTCL_NO_MATH: Leave out the `expr` math functions, like `sqrt()` and `sin()`, so math.h
+ *   and its library aren't needed. They're also left out with MICROTCL_NO_FLOAT.
+ * - MICROTCL_SQRTF, MICROTCL_SINF, MICROTCL_COSF, MICROTCL_TANF, MICROTCL_ASINF, MICROTCL_ACOSF,
+ *   MICROTCL_ATANF, MICROTCL_ATAN2F, MICROTCL_EXPF, MICROTCL_LOGF, MICROTCL_LOG10F,
+ *   MICROTCL_POWF, MICROTCL_FLOORF, MICROTCL_CEILF, MICROTCL_FMODF, MICROTCL_HYPOTF: The math
+ *   functions, from math.h, which needs linking with -lm on some systems.
  *
  * @see TCL_Init()
  */
@@ -982,6 +990,64 @@ MICROTCL_API void* TCL_GetUserData(TCL* tcl);
  * @see TCL_SetStringLimit()
  */
 #define MICROTCL_MAX_STRING INT_MAX
+#endif
+
+// The expr math functions, from math.h unless they're all defined.
+#if !defined(MICROTCL_NO_FLOAT) && !defined(MICROTCL_NO_EXPR_FUNCTIONS) && !defined(MICROTCL_NO_MATH)
+#if !defined(MICROTCL_SQRTF) || !defined(MICROTCL_SINF) || !defined(MICROTCL_COSF) || !defined(MICROTCL_TANF) || \
+    !defined(MICROTCL_ASINF) || !defined(MICROTCL_ACOSF) || !defined(MICROTCL_ATANF) || !defined(MICROTCL_ATAN2F) || \
+    !defined(MICROTCL_EXPF) || !defined(MICROTCL_LOGF) || !defined(MICROTCL_LOG10F) || !defined(MICROTCL_POWF) || \
+    !defined(MICROTCL_FLOORF) || !defined(MICROTCL_CEILF) || !defined(MICROTCL_FMODF) || !defined(MICROTCL_HYPOTF)
+#include <math.h>
+#endif
+#ifndef MICROTCL_SQRTF
+#define MICROTCL_SQRTF(x) sqrtf(x)
+#endif
+#ifndef MICROTCL_SINF
+#define MICROTCL_SINF(x) sinf(x)
+#endif
+#ifndef MICROTCL_COSF
+#define MICROTCL_COSF(x) cosf(x)
+#endif
+#ifndef MICROTCL_TANF
+#define MICROTCL_TANF(x) tanf(x)
+#endif
+#ifndef MICROTCL_ASINF
+#define MICROTCL_ASINF(x) asinf(x)
+#endif
+#ifndef MICROTCL_ACOSF
+#define MICROTCL_ACOSF(x) acosf(x)
+#endif
+#ifndef MICROTCL_ATANF
+#define MICROTCL_ATANF(x) atanf(x)
+#endif
+#ifndef MICROTCL_ATAN2F
+#define MICROTCL_ATAN2F(y, x) atan2f((y), (x))
+#endif
+#ifndef MICROTCL_EXPF
+#define MICROTCL_EXPF(x) expf(x)
+#endif
+#ifndef MICROTCL_LOGF
+#define MICROTCL_LOGF(x) logf(x)
+#endif
+#ifndef MICROTCL_LOG10F
+#define MICROTCL_LOG10F(x) log10f(x)
+#endif
+#ifndef MICROTCL_POWF
+#define MICROTCL_POWF(x, y) powf((x), (y))
+#endif
+#ifndef MICROTCL_FLOORF
+#define MICROTCL_FLOORF(x) floorf(x)
+#endif
+#ifndef MICROTCL_CEILF
+#define MICROTCL_CEILF(x) ceilf(x)
+#endif
+#ifndef MICROTCL_FMODF
+#define MICROTCL_FMODF(x, y) fmodf((x), (y))
+#endif
+#ifndef MICROTCL_HYPOTF
+#define MICROTCL_HYPOTF(x, y) hypotf((x), (y))
+#endif
 #endif
 
 #ifndef MICROTCL_MAX_DEPTH
@@ -3235,6 +3301,64 @@ static int MicroTCL_ExprSubst(MicroTCL_Expr* expr, MicroTCL_String* out) {
 }
 
 /* A function, like abs(x), with its arguments already read. */
+#if !defined(MICROTCL_NO_FLOAT) && !defined(MICROTCL_NO_EXPR_FUNCTIONS) && !defined(MICROTCL_NO_MATH)
+/*
+ * The math functions of floats, like sqrt(x) and atan2(y, x), with their arguments already read.
+ * Returns -1 when it isn't one of them.
+ */
+static int MicroTCL_ExprMath(MicroTCL_Expr* expr, const char* name, MicroTCL_Value* args, int count, MicroTCL_Value* out) {
+    static const char* const unary[] = {"sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "exp", "log", "log10", "floor", "ceil"};
+    static const char* const binary[] = {"atan2", "pow", "fmod", "hypot"};
+    int function = -1;
+    int arguments = 1;
+    for (int i = 0; function < 0 && i < (int)(sizeof(unary) / sizeof(unary[0])); i++) {
+        function = MicroTCL_StrEqual(name, unary[i]) ? i : -1;
+    }
+    for (int i = 0; function < 0 && i < (int)(sizeof(binary) / sizeof(binary[0])); i++) {
+        function = MicroTCL_StrEqual(name, binary[i]) ? 100 + i : -1;
+        arguments = 2;
+    }
+    if (function < 0) {
+        return -1;
+    }
+    if (count != arguments) {
+        return MicroTCL_ExprFail(expr, "%s arguments for math function \"%s\"", (count < arguments) ? "not enough" : "too many", name);
+    }
+    for (int i = 0; i < count; i++) {
+        if (args[i].type == MICROTCL_VALUE_STRING) {
+            return MicroTCL_ExprFail(expr, "expected floating-point number but got \"%s\"", args[i].s);
+        }
+    }
+    float x = MicroTCL_ValueToFloat(&args[0]);
+    float y = (count > 1) ? MicroTCL_ValueToFloat(&args[1]) : 0.0f;
+    float result = 0.0f;
+    switch (function) {
+        case 0: result = MICROTCL_SQRTF(x); break;
+        case 1: result = MICROTCL_SINF(x); break;
+        case 2: result = MICROTCL_COSF(x); break;
+        case 3: result = MICROTCL_TANF(x); break;
+        case 4: result = MICROTCL_ASINF(x); break;
+        case 5: result = MICROTCL_ACOSF(x); break;
+        case 6: result = MICROTCL_ATANF(x); break;
+        case 7: result = MICROTCL_EXPF(x); break;
+        case 8: result = MICROTCL_LOGF(x); break;
+        case 9: result = MICROTCL_LOG10F(x); break;
+        case 10: result = MICROTCL_FLOORF(x); break;
+        case 11: result = MICROTCL_CEILF(x); break;
+        case 100: result = MICROTCL_ATAN2F(x, y); break;
+        case 101: result = MICROTCL_POWF(x, y); break;
+        case 102: result = MICROTCL_FMODF(x, y); break;
+        default: result = MICROTCL_HYPOTF(x, y); break;
+    }
+    // Not a number, like sqrt(-1), is an error, like in Tcl.
+    if (result != result) {
+        return MicroTCL_ExprFail(expr, "domain error: argument not in valid range");
+    }
+    MicroTCL_ValueFloat(out, result);
+    return 1;
+}
+#endif
+
 static int MicroTCL_ExprFunction(MicroTCL_Expr* expr, const char* name, MicroTCL_Value* args, int count, MicroTCL_Value* out) {
     MicroTCL_ValueInt(out, 0);
     if (!expr->evaluate) {
@@ -3257,6 +3381,12 @@ static int MicroTCL_ExprFunction(MicroTCL_Expr* expr, const char* name, MicroTCL
         MicroTCL_ValueInt(out, truth);
         return 1;
     }
+#if !defined(MICROTCL_NO_FLOAT) && !defined(MICROTCL_NO_MATH)
+    int math = MicroTCL_ExprMath(expr, name, args, count, out);
+    if (math >= 0) {
+        return math;
+    }
+#endif
     int known = MicroTCL_StrEqual(name, "abs") || MicroTCL_StrEqual(name, "int") ||
         MicroTCL_StrEqual(name, "round") || MicroTCL_StrEqual(name, "min") || MicroTCL_StrEqual(name, "max");
 #ifndef MICROTCL_NO_FLOAT
@@ -4392,6 +4522,158 @@ static TCL_Result MicroTCL_CmdForeach(TCL* tcl, int argc, const char* argv[], vo
     return (result == TCL_OK) ? TCL_SetResult(tcl, "") : result;
 }
 
+static char* MicroTCL_Concat(TCL* tcl, int argc, const char* argv[]);
+static int MicroTCL_GlobMatch(const char* pattern, const char* text);
+
+/*
+ * The frame at a level, like Tcl's: a number counts up from the current frame, so 1 is the
+ * caller, and #number counts down from the global frame, so #0 is the global one. Sets *found to
+ * whether the text was a level, rather than the first word of something else.
+ */
+static TCL_Result MicroTCL_GetFrame(TCL* tcl, const char* text, MicroTCL_Frame** frame, int* found) {
+    int depth = 0;
+    for (MicroTCL_Frame* f = tcl->frame; f->parent != NULL; f = f->parent) {
+        depth++;
+    }
+    int absolute = text[0] == '#';
+    int level = 0;
+    *found = (absolute || MicroTCL_IsDigit(text[0])) && MicroTCL_ParseInt(text + absolute, &level) && level >= 0;
+    if (!*found) {
+        if (absolute || MicroTCL_IsDigit(text[0])) {
+            return TCL_Error(tcl, "bad level \"%s\"", text);
+        }
+        level = 1;
+    }
+    int up = absolute ? depth - level : level;
+    if (up < 0 || up > depth) {
+        return TCL_Error(tcl, "bad level \"%s\"", *found ? text : "1");
+    }
+    *frame = tcl->frame;
+    for (int i = 0; i < up; i++) {
+        *frame = (*frame)->parent;
+    }
+    return TCL_OK;
+}
+
+static TCL_Result MicroTCL_CmdUpvar(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    MicroTCL_Frame* frame = NULL;
+    int found = 0;
+    if (argc < 3 || MicroTCL_GetFrame(tcl, argv[1], &frame, &found) != TCL_OK || (argc - 1 - found) % 2 != 0) {
+        return (argc < 3 || (argc - 1 - found) % 2 != 0) ? TCL_WrongArgs(tcl, "upvar ?level? otherVar localVar ?otherVar localVar ...?") : TCL_ERROR;
+    }
+    for (int i = 1 + found; i < argc; i += 2) {
+        const char* other = argv[i];
+        const char* local = argv[i + 1];
+        size_t otherLength = MICROTCL_STRLEN(other);
+        size_t localLength = MICROTCL_STRLEN(local);
+        if (frame == tcl->frame && MicroTCL_StrEqual(other, local)) {
+            return TCL_Error(tcl, "can't upvar from variable to itself");
+        }
+        MicroTCL_Var* existing = MicroTCL_FindVar(tcl->frame, local, localLength);
+        if (existing != NULL && existing->link == NULL) {
+            return TCL_Error(tcl, "variable \"%s\" already exists", local);
+        }
+
+        // The variable in the other frame, created unset when it doesn't exist yet, then a local
+        // variable linked to it, like global does.
+        MicroTCL_Frame* current = tcl->frame;
+        tcl->frame = frame;
+        MicroTCL_Var* target = MicroTCL_LookupVar(tcl, other, otherLength, 1);
+        tcl->frame = current;
+        if (target == NULL) {
+            return MicroTCL_OutOfMemory(tcl);
+        }
+        if (existing == NULL) {
+            existing = MicroTCL_LookupVar(tcl, local, localLength, 1);
+            if (existing == NULL) {
+                return MicroTCL_OutOfMemory(tcl);
+            }
+            existing = MicroTCL_FindVar(tcl->frame, local, localLength);
+        }
+        existing->link = target;
+    }
+    return TCL_SetResult(tcl, "");
+}
+
+static TCL_Result MicroTCL_CmdUplevel(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    MicroTCL_Frame* frame = NULL;
+    int found = 0;
+    if (argc < 2 || MicroTCL_GetFrame(tcl, argv[1], &frame, &found) != TCL_OK || argc - 1 - found < 1) {
+        return (argc < 2 || argc - 1 - found < 1) ? TCL_WrongArgs(tcl, "uplevel ?level? command ?arg ...?") : TCL_ERROR;
+    }
+
+    // One word is the script, like a {braced} body, otherwise they're joined like eval.
+    int first = 1 + found;
+    char* joined = (argc - first > 1) ? MicroTCL_Concat(tcl, argc - first, argv + first) : NULL;
+    if (argc - first > 1 && joined == NULL) {
+        return MicroTCL_OutOfMemory(tcl);
+    }
+    MicroTCL_Frame* current = tcl->frame;
+    tcl->frame = frame;
+    TCL_Result result = MicroTCL_EvalScript(tcl, (joined != NULL) ? joined : argv[first], 0, 0, NULL);
+    tcl->frame = current;
+    MICROTCL_FREE(joined);
+    return result;
+}
+
+static TCL_Result MicroTCL_CmdSwitch(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    int glob = 0;
+    int i = 1;
+    for (; i < argc && argv[i][0] == '-'; i++) {
+        if (MicroTCL_StrEqual(argv[i], "--")) {
+            i++;
+            break;
+        }
+        if (MicroTCL_StrEqual(argv[i], "-exact") || MicroTCL_StrEqual(argv[i], "-glob")) {
+            glob = argv[i][1] == 'g';
+            continue;
+        }
+        // Only an option when there's a string and a pattern after it, like Tcl.
+        if (argc - i < 3) {
+            break;
+        }
+        return TCL_Error(tcl, "bad option \"%s\": must be -exact, -glob, or --", argv[i]);
+    }
+    if (argc - i < 2) {
+        return TCL_WrongArgs(tcl, "switch ?-option ...? string ?pattern body ...? ?default body?");
+    }
+    const char* string = argv[i++];
+
+    // The patterns and bodies are the rest of the words, or a list of them in one word.
+    char** list = NULL;
+    const char* const* pairs = argv + i;
+    int count = argc - i;
+    if (count == 1) {
+        list = TCL_SplitList(tcl, argv[i], &count);
+        if (list == NULL) {
+            return TCL_ERROR;
+        }
+        pairs = (const char* const*)list;
+    }
+    TCL_Result result = TCL_SetResult(tcl, "");
+    if (count % 2 != 0) {
+        result = TCL_Error(tcl, "extra switch pattern with no body");
+    }
+    for (int j = 0; result == TCL_OK && j < count; j += 2) {
+        int last = j == count - 2;
+        if (!((last && MicroTCL_StrEqual(pairs[j], "default")) || (glob ? MicroTCL_GlobMatch(pairs[j], string) : MicroTCL_StrEqual(pairs[j], string)))) {
+            continue;
+        }
+        // A body of - falls through to the next one.
+        int body = j + 1;
+        while (body < count && MicroTCL_StrEqual(pairs[body], "-")) {
+            body += 2;
+        }
+        result = (body < count) ? MicroTCL_EvalScript(tcl, pairs[body], 0, 0, NULL) : TCL_Error(tcl, "no body specified for pattern \"%s\"", pairs[j]);
+        break;
+    }
+    MICROTCL_FREE(list);
+    return result;
+}
+
 static TCL_Result MicroTCL_CmdBreak(TCL* tcl, int argc, const char* argv[], void* userdata) {
     (void)userdata;
     if (argc != 1) {
@@ -5175,8 +5457,7 @@ static TCL_Result MicroTCL_CmdSplit(TCL* tcl, int argc, const char* argv[], void
 
 #endif
 
-#ifndef MICROTCL_NO_STRING
-/* Commands: Strings */
+/* Glob patterns, for switch -glob and string match */
 
 /* Matches a glob pattern, with *, ?, [chars] and \escapes, like Tcl's string match. */
 static int MicroTCL_GlobMatch(const char* pattern, const char* text) {
@@ -5240,6 +5521,9 @@ static int MicroTCL_GlobMatch(const char* pattern, const char* text) {
     }
     return *text == '\0';
 }
+
+#ifndef MICROTCL_NO_STRING
+/* Commands: Strings */
 
 /* Whether the character is one of the characters to trim. */
 static int MicroTCL_InSet(char c, const char* set) {
@@ -5438,7 +5722,10 @@ MICROTCL_API TCL* TCL_Init(void) {
 #ifndef MICROTCL_NO_STRING
         {"string", MicroTCL_CmdString, NULL},
 #endif
+        {"switch", MicroTCL_CmdSwitch, NULL},
         {"unset", MicroTCL_CmdUnset, NULL},
+        {"uplevel", MicroTCL_CmdUplevel, NULL},
+        {"upvar", MicroTCL_CmdUpvar, NULL},
         {"while", MicroTCL_CmdWhile, NULL},
     };
     if (TCL_CreateCommands(tcl, commands, (int)(sizeof(commands) / sizeof(commands[0]))) != TCL_OK) {

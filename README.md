@@ -63,10 +63,10 @@ Hello, World!
 | Group | Commands |
 | --- | --- |
 | Variables | `set`, `unset`, `incr`, `append`, `global`, `info exists` |
-| Control Flow | `if`, `while`, `for`, `foreach`, `break`, `continue` |
-| Procedures | `proc`, `return` |
+| Control Flow | `if`, `switch`, `while`, `for`, `foreach`, `break`, `continue` |
+| Procedures | `proc`, `return`, `upvar`, `uplevel` |
 | Evaluation | `eval`, `catch`, `error` |
-| Math | `expr`, with Tcl's operators, including `?:`, `eq`, `ne`, `in` and `ni`, and the functions `abs`, `bool`, `double`, `int`, `max`, `min` and `round` |
+| Math | `expr`, with Tcl's operators, including `?:`, `eq`, `ne`, `in` and `ni`, and the functions `abs`, `bool`, `double`, `int`, `max`, `min`, `round`, `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log`, `log10`, `pow`, `floor`, `ceil`, `fmod` and `hypot` |
 | Lists | `list`, `llength`, `lindex`, `lrange`, `lappend`, `lassign`, `concat`, `join`, `split` |
 | Strings | `string`, with `compare`, `equal`, `first`, `index`, `last`, `length`, `match`, `range`, `repeat`, `tolower`, `toupper`, `trim`, `trimleft` and `trimright` |
 | Formatting | `format`, like `sprintf()`, with flags, widths, precisions and `%n$` positions |
@@ -169,6 +169,7 @@ To have a smaller compilation, it's possible to use the following:
 #define MICROTCL_NO_FORMAT         // No format command
 #define MICROTCL_NO_EXPR_FUNCTIONS // No expr functions, like abs() and round()
 #define MICROTCL_NO_IS_COMPLETE    // No TCL_IsComplete()
+#define MICROTCL_NO_MATH           // No expr math functions, like sqrt() and sin(), so no math.h or -lm
 #define MICROTCL_IMPLEMENTATION
 #include "MicroTCL.h"
 ```
@@ -184,9 +185,10 @@ To leave out `stdio.h`, define either:
 - Other numbers are `float`s, rather than `double`s, so they have about 7 significant digits
 - Strings are bytes, so `string length` counts bytes rather than characters
 - Arrays are variables named like `name(index)`, without the `array` command
-- `**` only takes whole exponents, and there are no other math functions, like `sqrt`
+- `**` only takes whole exponents, though `pow()` takes any
 - `format`'s `l` size is accepted, but numbers are always `int`s
-- There's no `{*}`, namespaces, `upvar`, `uplevel`, `switch`, `regexp`, or `dict`
+- `switch` matches with `-exact` or `-glob`, without `-regexp` or `-nocase`
+- There's no `{*}`, namespaces, `regexp`, or `dict`
 - Expression syntax errors are reported more simply
 
 ## tclsh
