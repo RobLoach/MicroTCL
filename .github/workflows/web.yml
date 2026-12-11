@@ -33,4 +33,7 @@ jobs:
           npm run build
       - name: Deploy
         if: github.event_name != 'pull_request'
-        run: npm run deploy -- --user "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          npm run deploy
