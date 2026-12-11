@@ -1,0 +1,33 @@
+- generic [active] [ref=e1]:
+  - banner [ref=e2]:
+    - navigation [ref=e3]:
+      - list [ref=e4]:
+        - listitem [ref=e5]:
+          - strong [ref=e6]: MicroTCL Playground
+      - list [ref=e7]:
+        - listitem [ref=e8]:
+          - link "GitHub" [ref=e9] [cursor=pointer]:
+            - /url: https://github.com/RobLoach/MicroTCL
+  - main [ref=e10]:
+    - generic [ref=e11]:
+      - button "Run" [ref=e12] [cursor=pointer]
+      - button "Stop" [disabled]
+      - combobox "Examples" [ref=e13]:
+        - option "Hello" [selected]
+        - option "Procedures"
+        - option "Lists and strings"
+        - option "Control flow"
+        - option "Input"
+        - option "Maths"
+      - button "Share" [ref=e14] [cursor=pointer]
+      - generic [ref=e15]: Ctrl+Enter runs the script.
+    - textbox "Script" [ref=e16]: "# hello.tcl if {$argc == 0} { puts \"usage: $argv0 name ?name ...?\" exit 1 } foreach name $argv { puts \"Hello, $name!\" } puts [format \"Greeted %d of them.\" $argc]"
+    - group [ref=e17]:
+      - generic "Arguments and input" [ref=e18] [cursor=pointer]
+    - generic "Output" [ref=e19]
+  - contentinfo [ref=e20]:
+    - generic [ref=e21]:
+      - text: Runs
+      - link "tclsh" [ref=e22] [cursor=pointer]:
+        - /url: https://github.com/RobLoach/MicroTCL/blob/main/bin/tclsh.c
+      - text: in your browser with WebAssembly.
