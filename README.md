@@ -181,7 +181,7 @@ To leave out `stdio.h`, define either:
 - `**` only takes whole exponents, though `pow()` takes any
 - `format`'s `l` size is accepted, but numbers are always `int`s
 - `switch` matches with `-exact` or `-glob`, without `-regexp` or `-nocase`
-- There's no `{*}`, namespaces, `regexp`, or `dict`
+- There's no `{*}`, namespaces (apart from `$::name` for a global), `regexp`, or `dict`
 - Expression syntax errors are reported more simply
 
 ## tclsh

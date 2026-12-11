@@ -246,14 +246,16 @@ static void test_error_line(TCL* tcl) {
     CHECK(TCL_Eval(tcl, "catch {\n  nope\n}\nif 1 \"\n  set a 1\n  nope\n\"") == TCL_ERROR);
     CHECK(TCL_GetErrorLine(tcl) == 4);
 
-    // Where the line can't be known, it's the command that ran the script: with substitutions, eval,
-    // which puts its arguments together, or a backslash and newline within braces.
+    // Where the line can't be known, it's the command that ran the script: with substitutions, eval with
+    // more than one argument, which puts them together, or a backslash and newline within braces.
     CHECK(TCL_Eval(tcl, "set body {\n  nope\n}\nif 1 $body") == TCL_ERROR);
     CHECK(TCL_GetErrorLine(tcl) == 4);
     CHECK(TCL_Eval(tcl, "set a 1\nif 1 {set a 2 \\\n  2\n  nope\n}") == TCL_ERROR);
     CHECK(TCL_GetErrorLine(tcl) == 2);
-    CHECK(TCL_Eval(tcl, "set a 1\neval {\n  nope\n}") == TCL_ERROR);
+    CHECK(TCL_Eval(tcl, "set a 1\neval {\n  nope\n} {}") == TCL_ERROR);
     CHECK(TCL_GetErrorLine(tcl) == 2);
+    CHECK(TCL_Eval(tcl, "set a 1\neval {\n  nope\n}") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 3);
 
     // A procedure defined by an earlier TCL_Eval(), like a line of tclsh, is where it's called.
     CHECK(TCL_Eval(tcl, "proc later {} {\n  set a 1\n  nope\n}") == TCL_OK);
@@ -322,6 +324,7 @@ static void test_expr(TCL* tcl) {
     EVAL("expr {1e39}", "Inf");
     EVAL("expr {2.0 ** -1}", "0.5");
     EVAL("expr {2 ** -1}", "0");
+    EVAL_ERROR("expr {0.0 ** -1}", "exponentiation of zero by negative power");
     EVAL("expr {1e15}", "999999986991104.0");
     EVAL("expr {0.0001}", "0.0001");
     EVAL("expr {1.5e-7}", "1.5e-7");
@@ -353,6 +356,7 @@ static void test_expr(TCL* tcl) {
     EVAL("expr {\"10\" == \"10.0\"}", "1");
     EVAL("expr {\"10\" eq \"10.0\"}", "0");
     EVAL("expr {\"a\" ne \"b\"}", "1");
+    EVAL("list [expr {2 eq 2 == 1}] [expr {2 in {1 2} == 1}] [expr {1 == 1 ne 0}]", "1 1 1");
     EVAL("expr {\"b\" in {a b c}}", "1");
     EVAL("expr {\"d\" ni {a b c}}", "1");
     EVAL("expr {1 && 0 || 1}", "1");
@@ -363,6 +367,7 @@ static void test_expr(TCL* tcl) {
     EVAL("expr {int(3.9) + round(2.5) + round(-2.5)}", "3");
     EVAL("expr {double(3)}", "3.0");
     EVAL("expr {min(3, 1, 2) + max(3, 1.5)}", "4");
+    EVAL("list [expr {min(16777217, 16777216)}] [expr {max(16777216, 16777217)}]", "16777216 16777217");
     EVAL("expr {bool(\"yes\")}", "1");
     EVAL("set n 4; expr {$n * [string length abc]}", "12");
     EVAL("expr {\"$n$n\" + 1}", "45");
@@ -436,6 +441,11 @@ static void test_control(TCL* tcl) {
     EVAL("eval set y {{a b}}", "a b");
     EVAL("eval {set y 1; set y 2}", "2");
 
+    EVAL("set s {}; foreach x {1 2} {for {set i 0} {$i < 3} {break} {}; append s $x}; set s", "12");
+    EVAL("catch {for {set i 0} {$i < 3} {continue} {}}", "4");
+    EVAL("eval [list set y \"#\\{ \"]; string length $y", "3");
+    EVAL("concat \"a\\\\ \" b", "a\\  b");
+
     EVAL_ERROR("break", "invoked \"break\" outside of a loop");
     EVAL_ERROR("continue", "invoked \"continue\" outside of a loop");
     EVAL("return early; set never 1", "early");
@@ -477,6 +487,9 @@ static void test_lists(TCL* tcl) {
     EVAL("lrange {a b c d} 1 end", "b c d");
     EVAL("lrange {a b c d} 2 1", "");
     EVAL("set l {}; lappend l a {b c}; lappend l d", "a {b c} d");
+    EVAL("proc la {} {lappend l a b}; list [la] [lappend gl c] [append gs d] [set gl]", "{a b} c d c");
+    EVAL("set l {}; for {set i 0} {$i < 20000} {incr i} {lappend l $i}; llength $l", "20000");
+    EVAL("set r [lappend l2 x]; catch {lappend l2 y} m; list $r $m [set l2 z]", "x {x y} z");
     EVAL("lassign {10 20 30} x y; list $x $y", "10 20");
     EVAL("lassign {a b c d} x y", "c d");
     EVAL("lassign {a} x y z; list $x $y $z", "a {} {}");
@@ -554,6 +567,10 @@ static void test_strings(TCL* tcl) {
     EVAL("string match {h?llo} hello", "1");
     EVAL("string match {[a-h]ello} hello", "1");
     EVAL("string match {*z*} hello", "0");
+    EVAL("string match {a\\*b[c-e]?*} a*bdxyz", "1");
+    EVAL("string match *a*a*a*a*a*a*a*a*a*b [string repeat a 60]", "0");
+    EVAL("string match [string repeat *a 20000] [string repeat a 20000]", "1");
+    EVAL("list [string length \"{\"] [string length a{b] [list \"a {b\"] [expr {0 && [string length \"]\"]}]", "1 3 {a\\ \\{b} 0");
     EVAL("string repeat ab 3", "ababab");
     EVAL("string repeat ab 0", "");
     EVAL_ERROR("string bogus x", "unknown or ambiguous subcommand \"bogus\": must be compare, equal, first, index, is, last, length, map, match, range, repeat, tolower, toupper, trim, trimleft, or trimright, with its arguments");
@@ -817,22 +834,22 @@ static void test_commands(TCL* tcl) {
     // The string limit stops a string from growing, wherever it's made.
     TCL_SetStringLimit(tcl, 64);
     EVAL("set s {}; for {set i 0} {$i < 64} {incr i} {append s x}; string length $s", "64");
-    EVAL_ERROR("append s x", "out of memory");
-    EVAL_ERROR("lappend s x", "out of memory");
-    EVAL_ERROR("append new [string repeat x 40] [string repeat x 40]", "out of memory");
+    EVAL_ERROR("append s x", "string too long");
+    EVAL_ERROR("lappend s x", "string too long");
+    EVAL_ERROR("append new [string repeat x 40] [string repeat x 40]", "string too long");
     EVAL("string length $s; info exists new", "0");
     EVAL("string length $s", "64");
     EVAL("string equal $s $s", "1");
-    EVAL_ERROR("string equal $s ${s}x", "out of memory");
-    EVAL_ERROR("set t {}; while {1} {append t abcdefgh}", "out of memory");
-    EVAL_ERROR("string repeat x 65", "out of memory");
+    EVAL_ERROR("string equal $s ${s}x", "string too long");
+    EVAL_ERROR("set t {}; while {1} {append t abcdefgh}", "string too long");
+    EVAL_ERROR("string repeat x 65", "string too long");
     EVAL("string length [string repeat x 64]", "64");
-    EVAL_ERROR("set big \"$s$s\"", "out of memory");
-    EVAL_ERROR("list $s $s", "out of memory");
-    EVAL_ERROR("concat $s $s", "out of memory");
-    EVAL_ERROR("format %100d 1", "out of memory");
-    EVAL_ERROR("expr {\"$s$s\" eq {}}", "out of memory");
-    EVAL_ERROR("proc all {args} {return $args}; all $s $s", "out of memory");
+    EVAL_ERROR("set big \"$s$s\"", "string too long");
+    EVAL_ERROR("list $s $s", "string too long");
+    EVAL_ERROR("concat $s $s", "string too long");
+    EVAL_ERROR("format %100d 1", "string too long");
+    EVAL_ERROR("expr {\"$s$s\" eq {}}", "string too long");
+    EVAL_ERROR("proc all {args} {return $args}; all $s $s", "string too long");
     TCL_SetStringLimit(tcl, 0);
     EVAL("string length [string repeat x 5000]", "5000");
 
@@ -1002,6 +1019,14 @@ static void test_integration(TCL* tcl) {
     CHECK(!TCL_IsComplete("# a comment \\"));
     CHECK(TCL_IsComplete("set x \"[list {a b}]\""));
     CHECK(!TCL_IsComplete(NULL));
+
+    // Brackets nested too deeply are left for the evaluation to report, rather than using up the C stack.
+    static char deep[20001];
+    for (int i = 0; i < 10000; i++) {
+        deep[i] = '[';
+        deep[10000 + i] = ']';
+    }
+    CHECK(TCL_IsComplete(deep));
 #endif
 }
 
@@ -1053,6 +1078,13 @@ static void test_scopes(TCL* tcl) {
     EVAL("uplevel #0 {set gg 5}; set gg", "5");
     EVAL("proc e {} {uplevel 1 {error boom}}; catch e m; set m", "boom");
     EVAL_ERROR("uplevel 1 {set x 1}", "bad level \"1\"");
+
+    // A variable unset while something links to it keeps its place, so the link still works.
+    EVAL("proc un {} {set x 1; upvar 0 x y; unset x; set y 2; set x}; un", "2");
+    EVAL("proc un2 {} {upvar 1 x y; uplevel 1 {unset x}; set y 3}; proc un1 {} {set x 1; un2; set x}; un1", "3");
+    EVAL("proc un3 {} {set x 1; unset x; upvar 1 gv x; set x 4}; un3; set gv", "4");
+    EVAL("proc un4 {} {set gw 1; unset gw; global gw; set gw 5}; un4; set gw", "5");
+    EVAL("set ::colons 6; proc co {} {incr ::colons}; co; list $colons [info exists ::colons] [info exists ::nope]", "7 1 0");
     EVAL_ERROR("uplevel", "wrong # args: should be \"uplevel ?level? command ?arg ...?\"");
 }
 

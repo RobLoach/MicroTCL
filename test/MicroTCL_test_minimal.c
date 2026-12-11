@@ -68,8 +68,8 @@ int main(void) {
 
     // Strings stop growing at MICROTCL_MAX_STRING.
     EVAL("set s {}; for {set i 0} {$i < 64} {incr i} {append s x}; incr i", "65");
-    EVAL_ERROR("append s x", "out of memory");
-    EVAL_ERROR("set t {}; while 1 {append t abcdefgh}", "out of memory");
+    EVAL_ERROR("append s x", "string too long");
+    EVAL_ERROR("set t {}; while 1 {append t abcdefgh}", "string too long");
     EVAL("expr {\"1.5\" eq \"1.5\"}", "1");
     int number = 0;
     int truth = 0;
