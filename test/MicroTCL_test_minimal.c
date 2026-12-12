@@ -52,6 +52,18 @@ int main(void) {
     EVAL_ERROR("expr {1.5 + 1}", "invalid number in expression \"1.5 + 1\"");
     EVAL_ERROR("expr {double(1)}", "invalid command name \"tcl::mathfunc::double\"");
 
+    // Whole numbers at the edges of an int, with none outside it.
+    EVAL("expr {-2147483648 % 2}", "0");
+    EVAL("expr {-2147483648 / -1}", "-2147483648");
+    EVAL("expr {0xFF0000FF & 0xFF}", "255");
+    EVAL("expr {0xFFFFFFFF}", "-1");
+    EVAL_ERROR("expr {2147483648}", "integer value too large to represent");
+    EVAL_ERROR("expr {-2147483649}", "integer value too large to represent");
+    EVAL_ERROR("expr {99999999999}", "integer value too large to represent");
+    EVAL_ERROR("expr {0x100000000}", "integer value too large to represent");
+    EVAL_ERROR("set big 3000000000; expr {-$big}", "cannot use non-numeric string \"3000000000\" as operand of \"-\"");
+    EVAL("set i 0xFFFFFFFF; incr i", "0");
+
     // switch and upvar work without strings or lists.
     EVAL("switch -glob abc {a* {set r 1} default {set r 2}}", "1");
     EVAL("proc inc {name} {upvar $name v; incr v}; set n 5; inc n; set n", "6");

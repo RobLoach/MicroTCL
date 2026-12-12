@@ -178,7 +178,7 @@ To leave out `stdio.h`, define either:
 
 ## Differences from Tcl
 
-- Whole numbers are C `int`s, and wrap around rather than growing
+- Whole numbers are C `int`s, and wrap around rather than growing. Hex, octal and binary numbers go up to `0xFFFFFFFF`, and are the `int` with the same bits, as in C, so `expr {0xFF0000FF}` is `-16776961`, and `format 0x%08X` writes it back as `0xFF0000FF`. Decimal numbers outside an `int`, like `3000000000`, are `float`s, so they lose digits, or with `MICROTCL_NO_FLOAT`, are an error
 - Other numbers are `float`s, rather than `double`s, so they have about 7 significant digits
 - Strings are bytes, so `string length` counts bytes rather than characters, and `string is` classes, like `alpha`, and `-nocase` are ASCII. `string is` has `-strict`, but not `-failindex`
 - The channels are `stdin`, `stdout` and `stderr`, without `open` or `close`

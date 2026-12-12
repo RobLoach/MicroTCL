@@ -360,6 +360,45 @@ static void test_expr(TCL* tcl) {
     EVAL_ERROR("expr {int(2147483647.0)}", "integer value too large to represent");
     EVAL("expr {2147483648 + 0}", "2147483648.0");
     EVAL("set i 2147483647; incr i", "-2147483648");
+
+    // INT_MIN is a literal, rather than the negation of 2147483648, which doesn't fit.
+    EVAL("expr {-2147483648}", "-2147483648");
+    EVAL("expr {- 2147483648 % 2}", "0");
+    EVAL("expr {-2147483648 / -1}", "-2147483648");
+    EVAL("expr {-2147483648 % -1}", "0");
+    EVAL("expr {-2147483648 * -1}", "-2147483648");
+    EVAL("expr {--2147483648}", "-2147483648");
+    EVAL("expr {-(2147483648)}", "-2147483648.0");
+    EVAL("expr {-2 ** 2}", "4");
+    EVAL("expr {5 -1}", "4");
+    EVAL("expr {-1.5}", "-1.5");
+
+    // Hex, octal and binary go up to UINT_MAX, as the int with the same bits, for colours.
+    EVAL("expr {0xFFFFFFFF}", "-1");
+    EVAL("expr {0xFF0000FF}", "-16776961");
+    EVAL("format 0x%08X [expr {0xFF0000FF}]", "0xFF0000FF");
+    EVAL("expr {0xFF0000FF & 0xFF}", "255");
+    EVAL("expr {(0xFF0000FF >> 24) & 0xFF}", "255");
+    EVAL("expr {0x80000000 == -2147483648}", "1");
+    EVAL("expr {-0x80000000}", "-2147483648");
+    EVAL("expr {-0xFFFFFFFF}", "1");
+    EVAL("expr {-0b11111111111111111111111111111111}", "1");
+    EVAL("expr {0o37777777777 + 0b11111111111111111111111111111111}", "-2");
+    EVAL("set c 0xFF0000FF; expr {$c & 0xFF00}", "0");
+    EVAL_ERROR("expr {0x100000000}", "integer value too large to represent");
+    EVAL_ERROR("expr {0x1FFFFFFFF}", "integer value too large to represent");
+    EVAL_ERROR("expr {0b12}", "invalid number in expression \"0b12\"");
+    EVAL("set x 1; incr x 0xFFFFFFFF", "0");
+    EVAL_ERROR("set x 1; incr x 0x100000000", "expected integer but got \"0x100000000\"");
+    EVAL("format {%x %u %d} 0xFFFFFFFF 0xFFFFFFFF 0xFFFFFFFF", "ffffffff 4294967295 -1");
+    EVAL("string is integer 0xFFFFFFFF", "1");
+    EVAL("string is integer 0x100000000", "0");
+
+    // Decimal numbers outside an int are floats, which have about 7 digits.
+    EVAL("expr {99999999999}", "99999997952.0");
+    EVAL("expr {-2147483649}", "-2147483648.0");
+    EVAL_ERROR("expr {-2147483649 % 2}", "cannot use floating-point value \"-2147483648.0\" as left operand of \"%\"");
+    EVAL_ERROR("set x 1; incr x 2147483648", "expected integer but got \"2147483648\"");
     EVAL("expr {0x1f + 0b101 + 0o17}", "51");
     EVAL("expr {1 << 4 | 1}", "17");
     EVAL("expr {-16 >> 2}", "-4");
@@ -692,7 +731,15 @@ static void test_variables(TCL* tcl) {
     CHECK(TCL_ParseInt(tcl, "-2147483648", &number) == TCL_OK && number == INT_MIN);
     CHECK(TCL_ParseInt(tcl, "2147483648", &number) == TCL_ERROR);
     CHECK(TCL_ParseInt(tcl, "-2147483649", &number) == TCL_ERROR);
-    CHECK(TCL_ParseInt(tcl, "0xffffffff", &number) == TCL_ERROR);
+    CHECK(TCL_ParseInt(tcl, "0xffffffff", &number) == TCL_OK && number == -1);
+    CHECK(TCL_ParseInt(tcl, "0xFF0000FF", &number) == TCL_OK && (unsigned int)number == 0xFF0000FFU);
+    CHECK(TCL_ParseInt(tcl, "0x80000000", &number) == TCL_OK && number == INT_MIN);
+    CHECK(TCL_ParseInt(tcl, "-0x80000000", &number) == TCL_OK && number == INT_MIN);
+    CHECK(TCL_ParseInt(tcl, "-0xffffffff", &number) == TCL_OK && number == 1);
+    CHECK(TCL_ParseInt(tcl, "0b11111111111111111111111111111111", &number) == TCL_OK && number == -1);
+    CHECK(TCL_ParseInt(tcl, "0x100000000", &number) == TCL_ERROR);
+    CHECK(TCL_ParseInt(tcl, "4294967295", &number) == TCL_ERROR);
+    CHECK(TCL_ParseInt(tcl, "99999999999999999999", &number) == TCL_ERROR);
     CHECK(TCL_ParseInt(tcl, "1.5", &number) == TCL_ERROR);
     CHECK(strcmp(TCL_GetResult(tcl), "expected integer but got \"1.5\"") == 0);
     float real = 0.0f;
