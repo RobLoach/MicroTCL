@@ -64,6 +64,16 @@ if (MICROTCL_BUILD_TCLSH)
         PASS_REGULAR_EXPRESSION "^% expected integer but got \"abc\"\n% \nexit 0\n$"
     )
 
+    # source, whose errors are where they are in the sourced file, and a script that's missing.
+    add_test(NAME tclsh_source COMMAND sh -c "$<TARGET_FILE:tclsh> ${CMAKE_CURRENT_SOURCE_DIR}/tclsh_source.tcl ${CMAKE_CURRENT_SOURCE_DIR}/tclsh_source_lib.tcl 2>&1; echo \"exit $?\"")
+    set_tests_properties(tclsh_source PROPERTIES
+        PASS_REGULAR_EXPRESSION "^loaded\n[^\n]*tclsh_source_lib.tcl:3: invalid command name \"nope\"\nexit 1\n$"
+    )
+    add_test(NAME tclsh_missing COMMAND sh -c "$<TARGET_FILE:tclsh> tclsh_missing.tcl 2>&1; echo \"exit $?\"")
+    set_tests_properties(tclsh_missing PROPERTIES
+        PASS_REGULAR_EXPRESSION "^couldn't read file \"tclsh_missing.tcl\": no such file or directory\nexit 1\n$"
+    )
+
     # Scripts that can't be read, like a directory, or a file without permission, skipped as root.
     add_test(NAME tclsh_directory COMMAND sh -c "$<TARGET_FILE:tclsh> ${CMAKE_CURRENT_SOURCE_DIR} 2>&1; echo \"exit $?\"")
     set_tests_properties(tclsh_directory PROPERTIES

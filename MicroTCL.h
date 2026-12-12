@@ -67,10 +67,10 @@ extern "C" {
  * The built-in commands are `append`, `break`, `catch`, `concat`, `continue`, `error`, `eval`,
  * `expr`, `for`, `foreach`, `format`, `gets stdin`, `global`, `if`, `incr`, `info`, `join`,
  * `lappend`, `lassign`, `lindex`, `list`, `llength`, `lrange`, `lrepeat`, `lreverse`, `lsearch`,
- * `lsort`, `proc`, `puts`, `return`, `set`, `split`, `string`, `switch`, `unset`, `uplevel`,
- * `upvar` and `while`. `info` has `commands`, `complete` and `exists`. `string` has `compare`,
- * `equal`, `first`, `index`, `is`, `last`, `length`, `map`, `match`, `range`, `repeat`, `tolower`,
- * `toupper`, `trim`, `trimleft` and `trimright`.
+ * `lsort`, `proc`, `puts`, `return`, `set`, `source`, `split`, `string`, `switch`, `unset`,
+ * `uplevel`, `upvar` and `while`. `info` has `commands`, `complete` and `exists`. `string` has
+ * `compare`, `equal`, `first`, `index`, `is`, `last`, `length`, `map`, `match`, `range`, `repeat`,
+ * `tolower`, `toupper`, `trim`, `trimleft` and `trimright`.
  *
  * `expr` has the arithmetic, comparison, bitwise, logical and `?:` operators, `eq`, `ne`,
  * `in`, `ni`, and the functions `abs`, `bool`, `double`, `int`, `max`, `min` and `round`, where
@@ -204,6 +204,30 @@ typedef void (*TCL_OutputFunc)(TCL* tcl, const char* text, size_t length, void* 
  */
 typedef size_t (*TCL_InputFunc)(TCL* tcl, char* buffer, size_t size, void* userdata);
 
+#ifndef MICROTCL_NO_SOURCE
+/**
+ * Reads a file for `source`, like from a virtual file system, an archive, or memory.
+ *
+ * @code
+ * static TCL_Result ReadFile(TCL* tcl, const char* path, void* userdata) {
+ *     const char* text = my_find_file(path);
+ *     if (text == NULL) {
+ *         return TCL_Error(tcl, "couldn't read file \"%s\": no such file or directory", path);
+ *     }
+ *     return TCL_SetResult(tcl, text);
+ * }
+ * @endcode
+ *
+ * @param tcl the interpreter running `source`.
+ * @param path the file's path, as the script gave it.
+ * @param userdata the pointer given to TCL_SetReadFile().
+ * @returns TCL_OK with the file's contents as the result, set with TCL_SetResult(), or TCL_Error()
+ *          when it can't be read.
+ * @see TCL_SetReadFile()
+ */
+typedef TCL_Result (*TCL_ReadFileFunc)(TCL* tcl, const char* path, void* userdata);
+#endif
+
 /**
  * Called before each command runs, like to print what a script is doing, or to step through it.
  *
@@ -284,6 +308,36 @@ MICROTCL_API TCL_Result TCL_Eval(TCL* tcl, const char* script);
 MICROTCL_API TCL_Result TCL_EvalNamed(TCL* tcl, const char* script, const char* name);
 
 /**
+ * Call a command, a built-in one, one from TCL_CreateCommand() or a procedure, with its words
+ * already split, so they aren't quoted and parsed again. Like for an application calling a
+ * procedure each frame, or for an event.
+ *
+ * @code
+ * const char* argv[] = {"on_click", "12", "34"};
+ * if (TCL_Call(tcl, 3, argv) != TCL_OK) {
+ *     printf("%s\n", TCL_GetResult(tcl));
+ * }
+ * @endcode
+ *
+ * It's like TCL_Eval() of a script that calls the command. It counts towards
+ * TCL_SetCommandLimit(), starting the count again when it isn't within another evaluation, and
+ * TCL_SetDepthLimit(). It's traced by TCL_SetTrace(), with the name and line of the command it's
+ * called from, or NULL and 0. An unknown command fails with `invalid command name "name"`.
+ *
+ * An error within a procedure is at its line, as TCL_GetErrorLine() and TCL_GetErrorName()
+ * describe. Otherwise, there's no script for it to be in, so its line is 0, and it has no name.
+ *
+ * @param tcl the interpreter to call the command in.
+ * @param argc how many words there are, including the command's name. With none, nothing is
+ *        called, and the result is empty.
+ * @param argv the words, with argv[0] being the command's name. They're copied, so they can be
+ *        anything, like the result or a variable's value.
+ * @returns the same as TCL_Eval().
+ * @see TCL_Eval()
+ */
+MICROTCL_API TCL_Result TCL_Call(TCL* tcl, int argc, const char* argv[]);
+
+/**
  * Evaluate an expression, like the `expr` command.
  *
  * @param tcl the interpreter to evaluate the expression in.
@@ -334,6 +388,34 @@ MICROTCL_API int TCL_GetErrorLine(TCL* tcl);
  * @see TCL_GetErrorLine()
  */
 MICROTCL_API const char* TCL_GetErrorName(TCL* tcl);
+
+/**
+ * Write the error, with where it is, like "steps.tcl:12: message", into a buffer, like snprintf().
+ *
+ * - With a name, from TCL_EvalNamed(), it's "name:line: message".
+ * - Without one, in a script of more than one line, it's "line 12: message".
+ * - Otherwise, like a one line script, or an error without a line, it's only the message.
+ *
+ * It doesn't change the result, the line or the name, so it can be called again.
+ *
+ * @code
+ * if (TCL_EvalNamed(tcl, text, "steps.tcl") == TCL_ERROR) {
+ *     char message[256];
+ *     TCL_FormatError(tcl, message, sizeof(message));
+ *     printf("%s\n", message);
+ * }
+ * @endcode
+ *
+ * @param tcl the interpreter, just after an evaluation failed.
+ * @param buffer where to write it, NUL-terminated and cut short to fit, or NULL with a size of 0
+ *        to only find its length.
+ * @param size how many bytes the buffer has.
+ * @returns the length of the whole of it, not counting the NUL, which is size or more when it was
+ *          cut short, or -1 when it can't be formatted.
+ * @see TCL_GetErrorLine()
+ * @see TCL_GetErrorName()
+ */
+MICROTCL_API int TCL_FormatError(TCL* tcl, char* buffer, size_t size);
 
 /**
  * Stop the script, from within a command, like for an exit command or a closed window.
@@ -773,6 +855,21 @@ MICROTCL_API void TCL_SetErrorOutput(TCL* tcl, TCL_OutputFunc func, void* userda
  */
 MICROTCL_API void TCL_SetInput(TCL* tcl, TCL_InputFunc func, void* userdata);
 
+#ifndef MICROTCL_NO_SOURCE
+/**
+ * Set how `source` reads files. By default, it's with fopen(), relative to the current directory,
+ * like Tcl. Without stdio.h, like with MICROTCL_NO_STDIO, it can't read any until this is set.
+ *
+ * To find files another way, like relative to the script that's running, replace `source` with
+ * TCL_CreateCommand() instead.
+ *
+ * @param tcl the interpreter.
+ * @param func the function to read with, or NULL to read no files.
+ * @param userdata a pointer handed to the function.
+ */
+MICROTCL_API void TCL_SetReadFile(TCL* tcl, TCL_ReadFileFunc func, void* userdata);
+#endif
+
 /**
  * Set a pointer for the application's own use.
  *
@@ -886,10 +983,12 @@ MICROTCL_API void* TCL_GetUserData(TCL* tcl);
  *   or MICROTCL_OUTPUT with MICROTCL_NO_STDIO.
  * - MICROTCL_INPUT(buffer, size): Where `gets` reads by default, which is stdin. Like
  *   TCL_InputFunc, it reads a line, returning how many bytes it read, or 0 at the end.
- * - MICROTCL_NO_STDIO: `puts` discards its output and `gets` has no input, unless MICROTCL_OUTPUT,
- *   MICROTCL_INPUT, TCL_SetOutput() or TCL_SetInput() say otherwise. stdio.h is left out, so
- *   MICROTCL_VSNPRINTF needs defining too. Without MICROTCL_NO_STDIO, leaving it out takes
- *   defining MICROTCL_VSNPRINTF, MICROTCL_OUTPUT, MICROTCL_ERROR_OUTPUT and MICROTCL_INPUT.
+ * - MICROTCL_NO_STDIO: `puts` discards its output, `gets` has no input and `source` reads no files,
+ *   unless MICROTCL_OUTPUT, MICROTCL_INPUT, TCL_SetOutput(), TCL_SetInput() or TCL_SetReadFile()
+ *   say otherwise. stdio.h is left out, so MICROTCL_VSNPRINTF needs defining too. Without
+ *   MICROTCL_NO_STDIO, leaving it out takes defining MICROTCL_VSNPRINTF, MICROTCL_OUTPUT,
+ *   MICROTCL_ERROR_OUTPUT and MICROTCL_INPUT, and `source` reads no files unless
+ *   TCL_SetReadFile() says otherwise.
  * - INT_MAX, INT_MIN, CHAR_BIT: From limits.h, which is only included when they aren't defined.
  * - MICROTCL_MAX_DEPTH: How deeply scripts can nest, like recursive procedures, unless
  *   TCL_SetDepthLimit() says otherwise. Defaults to 1000.
@@ -912,6 +1011,7 @@ MICROTCL_API void* TCL_GetUserData(TCL* tcl);
  *   other list commands.
  * - MICROTCL_NO_FORMAT: Leave out the `format` command.
  * - MICROTCL_NO_UPLEVEL: Leave out `upvar` and `uplevel`. `global` stays.
+ * - MICROTCL_NO_SOURCE: Leave out the `source` command, and TCL_SetReadFile().
  * - MICROTCL_NO_EXPR_FUNCTIONS: Leave out the `expr` functions, like `abs()` and `round()`.
  * - MICROTCL_NO_MATH: Leave out the `expr` math functions, like `sqrt()` and `sin()`, so math.h
  *   and its library aren't needed. They're also left out with MICROTCL_NO_FLOAT.
@@ -976,6 +1076,12 @@ MICROTCL_API void* TCL_GetUserData(TCL* tcl);
 #endif
 #if !defined(MICROTCL_VSNPRINTF) || (!defined(MICROTCL_NO_STDIO) && (!defined(MICROTCL_OUTPUT) || !defined(MICROTCL_ERROR_OUTPUT) || !defined(MICROTCL_INPUT)))
 #include <stdio.h>
+#if !defined(MICROTCL_NO_STDIO) && !defined(MICROTCL_NO_SOURCE)
+/* source reads files with fopen() by default, as stdio.h is here anyway. */
+#include <errno.h>
+#include <string.h> /* strerror() */
+#define MICROTCL_SOURCE_STDIO
+#endif
 #endif
 #ifndef MICROTCL_VSNPRINTF
 #define MICROTCL_VSNPRINTF(buffer, size, format, args) vsnprintf((buffer), (size), (format), (args))
@@ -1175,6 +1281,8 @@ struct TCL {
     const char* scriptName; /* The name given to TCL_EvalNamed() for the script, or NULL. */
     int errorLine;
     char* errorName; /* A copy of the name of the script that the error is in, or NULL. */
+    unsigned int errorScript; /* The TCL_Eval() whose script the error line is in. */
+    int errorLines; /* Whether that script has more than one line, for TCL_FormatError(). */
     TCL_TraceFunc trace;
     void* traceUserData;
     int traceLine; /* The line of the command running, for the trace. */
@@ -1184,6 +1292,10 @@ struct TCL {
     void* errorOutputUserData;
     TCL_InputFunc input;
     void* inputUserData;
+#ifndef MICROTCL_NO_SOURCE
+    TCL_ReadFileFunc readFile;
+    void* readFileUserData;
+#endif
     void* userdata;
 };
 
@@ -2335,6 +2447,7 @@ static TCL_Result MicroTCL_EvalScript(TCL* tcl, const char* script, int nested, 
             // The line of the failing command, unless a command within it already failed with one.
             if (result == TCL_ERROR && tcl->errorLine == 0) {
                 tcl->errorLine = MicroTCL_Line(&eval, start);
+                tcl->errorScript = tcl->script;
                 MicroTCL_SetErrorName(tcl, tcl->scriptName);
             }
             break;
@@ -2481,6 +2594,25 @@ static const char* MicroTCL_SkipBracket(const char* p) {
     return (scanned == 1) ? end : (scanned == 0) ? NULL : p;
 }
 
+/*
+ * Finishes an evaluation, which outside of any other is TCL_OK after `return`, and an error after
+ * `break` or `continue`.
+ */
+static TCL_Result MicroTCL_Finish(TCL* tcl, TCL_Result result) {
+    if (result != TCL_ERROR) {
+        tcl->errorLine = 0;
+    }
+    if (tcl->depth == 0) {
+        if (result == TCL_RETURN) {
+            result = TCL_OK;
+        }
+        else if (result == TCL_BREAK || result == TCL_CONTINUE) {
+            result = TCL_Error(tcl, "invoked \"%s\" outside of a loop", (result == TCL_BREAK) ? "break" : "continue");
+        }
+    }
+    return result;
+}
+
 MICROTCL_API int TCL_IsComplete(const char* script) {
     return (script != NULL) ? MicroTCL_ScanScript(&script, 0) != 0 : 0;
 }
@@ -2508,21 +2640,70 @@ MICROTCL_API TCL_Result TCL_EvalNamed(TCL* tcl, const char* script, const char* 
     tcl->errorLine = 0;
     MicroTCL_SetErrorName(tcl, NULL);
     TCL_Result result = MicroTCL_EvalScript(tcl, script, 0, 1, NULL);
+    // Whether the error is in a script of more than one line, only looked for when it's this one.
+    if (result == TCL_ERROR && tcl->errorLine > 0 && tcl->errorScript == tcl->script) {
+        const char* p = script;
+        while (*p != '\0' && *p != '\n') {
+            p++;
+        }
+        tcl->errorLines = *p == '\n';
+    }
     tcl->script = outerScript;
     tcl->scriptName = outerName;
     tcl->traceLine = outerTraceLine;
-    if (result != TCL_ERROR) {
-        tcl->errorLine = 0;
+    return MicroTCL_Finish(tcl, result);
+}
+
+MICROTCL_API TCL_Result TCL_Call(TCL* tcl, int argc, const char* argv[]) {
+    if (tcl == NULL || (argc > 0 && argv == NULL)) {
+        return TCL_ERROR;
     }
     if (tcl->depth == 0) {
-        if (result == TCL_RETURN) {
-            result = TCL_OK;
-        }
-        else if (result == TCL_BREAK || result == TCL_CONTINUE) {
-            result = TCL_Error(tcl, "invoked \"%s\" outside of a loop", (result == TCL_BREAK) ? "break" : "continue");
-        }
+        tcl->commandCount = 0;
     }
-    return result;
+    tcl->errorLine = 0;
+    MicroTCL_SetErrorName(tcl, NULL);
+    if (argc <= 0) {
+        MicroTCL_ResetResult(tcl);
+        return TCL_OK;
+    }
+
+    // The words are copied, as they could be the result, which is emptied before the command
+    // runs, or a variable that the command changes, like the words of a script are.
+    size_t size = 0;
+    for (int i = 0; i < argc; i++) {
+        size_t length = (argv[i] != NULL) ? MICROTCL_STRLEN(argv[i]) + 1 : 1;
+        if (length > (size_t)-1 - size) {
+            return MicroTCL_OutOfMemory(tcl);
+        }
+        size += length;
+    }
+    if ((size_t)argc > ((size_t)-1 - size) / sizeof(char*)) {
+        return MicroTCL_OutOfMemory(tcl);
+    }
+    char** words = (char**)MICROTCL_MALLOC(sizeof(char*) * (size_t)argc + size);
+    if (words == NULL) {
+        return MicroTCL_OutOfMemory(tcl);
+    }
+    char* text = (char*)(words + argc);
+    for (int i = 0; i < argc; i++) {
+        size_t length = (argv[i] != NULL) ? MICROTCL_STRLEN(argv[i]) : 0;
+        if (length > 0) {
+            MICROTCL_MEMCPY(text, argv[i], length);
+        }
+        text[length] = '\0';
+        words[i] = text;
+        text += length + 1;
+    }
+
+    // A level deeper, so a command that calls itself this way is stopped like a procedure would be.
+    TCL_Result result = MicroTCL_Nest(tcl);
+    if (result == TCL_OK) {
+        result = MicroTCL_Invoke(tcl, argc, words);
+        tcl->depth--;
+    }
+    MICROTCL_FREE(words);
+    return MicroTCL_Finish(tcl, result);
 }
 
 /* Numbers */
@@ -2738,6 +2919,24 @@ static int MicroTCL_Format(char* buffer, size_t size, const char* format, ...) {
     int length = MICROTCL_VSNPRINTF(buffer, size, format, args);
     va_end(args);
     return length;
+}
+
+MICROTCL_API int TCL_FormatError(TCL* tcl, char* buffer, size_t size) {
+    if (buffer == NULL) {
+        size = 0;
+    }
+    if (tcl == NULL) {
+        return MicroTCL_Format(buffer, size, "%s", "");
+    }
+    const char* message = TCL_GetResult(tcl);
+    const char* name = TCL_GetErrorName(tcl);
+    if (tcl->errorLine > 0 && name[0] != '\0') {
+        return MicroTCL_Format(buffer, size, "%s:%d: %s", name, tcl->errorLine, message);
+    }
+    if (tcl->errorLine > 0 && tcl->errorLines) {
+        return MicroTCL_Format(buffer, size, "line %d: %s", tcl->errorLine, message);
+    }
+    return MicroTCL_Format(buffer, size, "%s", message);
 }
 
 #if !defined(MICROTCL_NO_FLOAT) && !defined(MICROTCL_FTOA)
@@ -6331,6 +6530,110 @@ static TCL_Result MicroTCL_CmdString(TCL* tcl, int argc, const char* argv[], voi
 
 #endif
 
+/* Files */
+
+#ifndef MICROTCL_NO_SOURCE
+
+MICROTCL_API void TCL_SetReadFile(TCL* tcl, TCL_ReadFileFunc func, void* userdata) {
+    if (tcl != NULL) {
+        tcl->readFile = func;
+        tcl->readFileUserData = userdata;
+    }
+}
+
+#ifdef MICROTCL_SOURCE_STDIO
+/* Reads a file with stdio.h, relative to the current directory, failing with Tcl's messages. */
+static TCL_Result MicroTCL_DefaultReadFile(TCL* tcl, const char* path, void* userdata) {
+    (void)userdata;
+    errno = 0;
+    FILE* file = fopen(path, "rb");
+    int error = errno;
+    int failed = file == NULL;
+    MicroTCL_String text = MicroTCL_StringNew(tcl);
+    int ok = 1;
+    if (file != NULL) {
+        char chunk[1024];
+        size_t read;
+        errno = 0;
+        while (ok && (read = fread(chunk, 1, sizeof(chunk), file)) > 0) {
+            ok = MicroTCL_StringAppend(&text, chunk, read);
+        }
+        // A directory opens, but can't be read.
+        if (ferror(file)) {
+            failed = 1;
+            error = errno;
+        }
+        fclose(file);
+    }
+    if (failed) {
+        MicroTCL_StringFree(&text);
+        const char* reason;
+        switch (error) {
+#ifdef ENOENT
+            case ENOENT:
+                reason = "no such file or directory";
+                break;
+#endif
+#ifdef EACCES
+            case EACCES:
+                reason = "permission denied";
+                break;
+#endif
+#ifdef EISDIR
+            case EISDIR:
+                reason = "illegal operation on a directory";
+                break;
+#endif
+            case 0:
+                reason = "unknown POSIX error";
+                break;
+            default:
+                reason = strerror(error);
+                break;
+        }
+        return TCL_Error(tcl, "couldn't read file \"%s\": %s", path, reason);
+    }
+    if (!ok) {
+        MicroTCL_StringFree(&text);
+        return MicroTCL_OutOfMemory(tcl);
+    }
+    MicroTCL_StringFree(&tcl->result);
+    tcl->resultVar = NULL;
+    tcl->result = text;
+    return TCL_OK;
+}
+#endif
+
+/* source fileName, which evaluates the file named by its path, where `return` ends it. */
+static TCL_Result MicroTCL_CmdSource(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    if (argc != 2) {
+        return TCL_WrongArgs(tcl, "source fileName");
+    }
+    if (tcl->readFile == NULL) {
+        return TCL_Error(tcl, "couldn't read file \"%s\": operation not supported", argv[1]);
+    }
+    TCL_Result result = tcl->readFile(tcl, argv[1], tcl->readFileUserData);
+    if (result != TCL_OK) {
+        // Not being able to read it is an error of source's own, on its line.
+        if (result == TCL_ERROR) {
+            tcl->errorLine = 0;
+            MicroTCL_SetErrorName(tcl, NULL);
+        }
+        return result;
+    }
+    // The file's contents are taken from the result, as evaluating empties it.
+    char* script = MicroTCL_StringTake(MicroTCL_Result(tcl));
+    if (script == NULL) {
+        return MicroTCL_OutOfMemory(tcl);
+    }
+    result = TCL_EvalNamed(tcl, script, argv[1]);
+    MICROTCL_FREE(script);
+    return (result == TCL_RETURN) ? TCL_OK : result;
+}
+
+#endif
+
 /* Interpreter */
 
 MICROTCL_API TCL* TCL_Init(void) {
@@ -6360,6 +6663,8 @@ MICROTCL_API TCL* TCL_Init(void) {
     tcl->scriptName = NULL;
     tcl->errorLine = 0;
     tcl->errorName = NULL;
+    tcl->errorScript = 0;
+    tcl->errorLines = 0;
     tcl->trace = NULL;
     tcl->traceUserData = NULL;
     tcl->traceLine = 0;
@@ -6369,6 +6674,14 @@ MICROTCL_API TCL* TCL_Init(void) {
     tcl->errorOutputUserData = NULL;
     tcl->input = MicroTCL_DefaultInput;
     tcl->inputUserData = NULL;
+#ifdef MICROTCL_SOURCE_STDIO
+    tcl->readFile = MicroTCL_DefaultReadFile;
+#elif !defined(MICROTCL_NO_SOURCE)
+    tcl->readFile = NULL;
+#endif
+#ifndef MICROTCL_NO_SOURCE
+    tcl->readFileUserData = NULL;
+#endif
     tcl->userdata = NULL;
 
     static const TCL_CommandDef commands[] = {
@@ -6423,6 +6736,9 @@ MICROTCL_API TCL* TCL_Init(void) {
         {"puts", MicroTCL_CmdPuts, NULL},
         {"return", MicroTCL_CmdReturn, NULL},
         {"set", MicroTCL_CmdSet, NULL},
+#ifndef MICROTCL_NO_SOURCE
+        {"source", MicroTCL_CmdSource, NULL},
+#endif
 #ifndef MICROTCL_NO_LISTS
         {"split", MicroTCL_CmdSplit, NULL},
 #endif

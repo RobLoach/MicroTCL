@@ -10,7 +10,7 @@ A single-header C99 library for a subset of the [Tcl programming language](https
 - **C99**: No dependencies beyond the C standard library, each part of it replaceable
 - **Tcl syntax**: Braces, quotes, $variables, [command substitution], etc
 - **Commands**: The [core of Tcl](#commands), plus your own
-- **Strings only**: Scripts are evaluated from strings, with no file access
+- **Files your way**: Scripts are evaluated from strings, and `source` reads files with `stdio.h`, your own function, or not at all
 - **Errors**: Messages match Tcl's, and report the line that failed
 
 ## Usage
@@ -64,7 +64,7 @@ Hello, World!
 | Introspection | `info commands`, `info complete` |
 | Control Flow | `if`, `switch`, `while`, `for`, `foreach`, `break`, `continue` |
 | Procedures | `proc`, `return`, `upvar`, `uplevel` |
-| Evaluation | `eval`, `catch`, `error` |
+| Evaluation | `eval`, `catch`, `error`, `source` |
 | Math | `expr`, with Tcl's operators, including `?:`, `eq`, `ne`, `in` and `ni`, and the functions `abs`, `bool`, `double`, `int`, `max`, `min`, `round`, `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log`, `log10`, `pow`, `floor`, `ceil`, `fmod` and `hypot` |
 | Lists | `list`, `llength`, `lindex`, `lrange`, `lappend`, `lassign`, `lsearch`, `lsort`, `lreverse`, `lrepeat`, `concat`, `join`, `split` |
 | Strings | `string`, with `compare`, `equal`, `first`, `index`, `is`, `last`, `length`, `map`, `match`, `range`, `repeat`, `tolower`, `toupper`, `trim`, `trimleft` and `trimright` |
@@ -81,14 +81,17 @@ TCL* TCL_Init(void);
 void TCL_Quit(TCL* tcl);
 TCL_Result TCL_Eval(TCL* tcl, const char* script);
 TCL_Result TCL_EvalNamed(TCL* tcl, const char* script, const char* name);
+TCL_Result TCL_Call(TCL* tcl, int argc, const char* argv[]);
 const char* TCL_GetResult(TCL* tcl);
 int TCL_GetErrorLine(TCL* tcl);
 const char* TCL_GetErrorName(TCL* tcl);
+int TCL_FormatError(TCL* tcl, char* buffer, size_t size);
 TCL_Result TCL_GetResultInt(TCL* tcl, int* value);
 int TCL_IsComplete(const char* script);
 void TCL_SetOutput(TCL* tcl, TCL_OutputFunc func, void* userdata);
 void TCL_SetErrorOutput(TCL* tcl, TCL_OutputFunc func, void* userdata);
 void TCL_SetTrace(TCL* tcl, TCL_TraceFunc func, void* userdata);
+void TCL_SetReadFile(TCL* tcl, TCL_ReadFileFunc func, void* userdata);
 
 // Variables
 const char* TCL_GetVar(TCL* tcl, const char* name);
@@ -120,6 +123,9 @@ TCL_Result TCL_Error(TCL* tcl, const char* format, ...);
 - **Fail** with `return TCL_Error(tcl, "...")`, which is on the line of the command. Its arguments can include the result, like `TCL_Error(tcl, "failed: %s", TCL_GetResult(tcl))`. When a command evaluates a script and passes on its `TCL_ERROR` without a new message, the error keeps the name and line of that script.
 - **Stop the script**, like for an exit command or a closed window, with `return TCL_Stop(tcl)`. Nothing in the script can catch it, and `TCL_Eval()` returns `TCL_STOP`.
 - **Name the scripts** you evaluate, like with their file names, with `TCL_EvalNamed()`, so errors can be shown like `steps.tcl:12: ...`, with `TCL_GetErrorName()` and `TCL_GetErrorLine()`.
+- **Show where errors are** with `TCL_FormatError(tcl, buffer, size)`, which writes them like `snprintf()`, as `steps.tcl:12: message`, `line 12: message` for a script of more than one line without a name, or only the message.
+- **Call a command or `proc` from C**, like `update $dt` each frame or `on_click $x $y`, with `TCL_Call(tcl, argc, argv)`, which takes the words as they are, without quoting or parsing them. An error within a `proc` is at its line, otherwise it has no line.
+- **Read files your own way**, like from a virtual file system, with `TCL_SetReadFile()`, which `source` reads them with. By default it's `fopen()`, relative to the current directory, like Tcl. To find them another way, like relative to the running script, replace `source` with `TCL_CreateCommand()` after `TCL_Init()`.
 - **Limit untrusted scripts** with `TCL_SetCommandLimit()`, `TCL_SetDepthLimit()` and `TCL_SetStringLimit()`, so they can't run forever, nest too deeply or use up the memory.
 - **Trace them** with `TCL_SetTrace()`, which is called before each command with its script's name and line, to print what a script is doing, or to stop at a command like a debugger.
 - **Read a script a line at a time**, like in a shell, with `TCL_IsComplete()`, which says when its braces, brackets and quotes are closed.
@@ -167,6 +173,7 @@ To have a smaller compilation, it's possible to use the following:
 #define MICROTCL_NO_FORMAT         // No format command
 #define MICROTCL_NO_EXPR_FUNCTIONS // No expr functions, like abs() and round()
 #define MICROTCL_NO_MATH           // No expr math functions, like sqrt() and sin(), so no math.h or -lm
+#define MICROTCL_NO_SOURCE         // No source command, or TCL_SetReadFile()
 #define MICROTCL_IMPLEMENTATION
 #include "MicroTCL.h"
 ```
@@ -176,12 +183,15 @@ To leave out `stdio.h`, define either:
 - `MICROTCL_VSNPRINTF` and `MICROTCL_NO_STDIO`: `puts` is discarded and `gets` has no input, unless `TCL_SetOutput()` or `TCL_SetInput()` are used. `puts stderr` goes where `puts` does
 - `MICROTCL_VSNPRINTF`, `MICROTCL_OUTPUT`, `MICROTCL_ERROR_OUTPUT` and `MICROTCL_INPUT`: `puts` and `gets` use yours
 
+Either way, `source` reads no files unless `TCL_SetReadFile()` is used.
+
 ## Differences from Tcl
 
 - Whole numbers are C `int`s, and wrap around rather than growing. Hex, octal and binary numbers go up to `0xFFFFFFFF`, and are the `int` with the same bits, as in C, so `expr {0xFF0000FF}` is `-16776961`, and `format 0x%08X` writes it back as `0xFF0000FF`. Decimal numbers outside an `int`, like `3000000000`, are `float`s, so they lose digits, or with `MICROTCL_NO_FLOAT`, are an error
 - Other numbers are `float`s, rather than `double`s, so they have about 7 significant digits
 - Strings are bytes, so `string length` counts bytes rather than characters, and `string is` classes, like `alpha`, and `-nocase` are ASCII. `string is` has `-strict`, but not `-failindex`
 - The channels are `stdin`, `stdout` and `stderr`, without `open` or `close`
+- `source` has no `-encoding`
 - Arrays are variables named like `name(index)`, without the `array` command
 - `**` only takes whole exponents, though `pow()` takes any
 - `format`'s `l` size is accepted, but numbers are always `int`s

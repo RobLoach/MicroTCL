@@ -6,6 +6,7 @@
  * are written with MICROTCL_FTOA, and MICROTCL_NO_FORMAT leaves out format's %f, %e and %g. Checks
  * that none of the standard headers are needed. MICROTCL_NO_LIST_EXTRAS, MICROTCL_NO_STRING_IS and
  * MICROTCL_NO_UPLEVEL leave out their commands, while the rest of the list and string commands stay.
+ * Without stdio.h, `source` reads files only with TCL_SetReadFile().
  */
 #include <stdarg.h>
 #include <stddef.h>
@@ -171,12 +172,25 @@ static int custom_vsnprintf(char* buffer, size_t size, const char* format, va_li
 #error "MicroTCL included stdio.h"
 #endif
 
-static int expect(TCL* tcl, const char* script, const char* expected) {
-    if (TCL_Eval(tcl, script) != TCL_OK) {
+static int expect_code(TCL* tcl, const char* script, TCL_Result code, const char* expected) {
+    if (TCL_Eval(tcl, script) != code) {
         return 0;
     }
     const char* result = TCL_GetResult(tcl);
     return custom_memcmp(result, expected, custom_strlen(expected) + 1) == 0;
+}
+
+static int expect(TCL* tcl, const char* script, const char* expected) {
+    return expect_code(tcl, script, TCL_OK, expected);
+}
+
+/* The one file there is, like from an archive. */
+static TCL_Result read_file(TCL* tcl, const char* path, void* userdata) {
+    (void)userdata;
+    if (custom_memcmp(path, "main.tcl", 9) != 0) {
+        return TCL_Error(tcl, "couldn't read file \"%s\": no such file or directory", path);
+    }
+    return TCL_SetResult(tcl, "set sourced 1\nnope");
 }
 
 int main(void) {
@@ -193,6 +207,16 @@ int main(void) {
     passed = passed && expect(tcl, "expr {-1.25 / 2}", "-0.625");
     passed = passed && TCL_SetResultFloat(tcl, 0.5f) == TCL_OK && custom_memcmp(TCL_GetResult(tcl), "0.5", 4) == 0;
     passed = passed && TCL_Eval(tcl, "nope") == TCL_ERROR && custom_memcmp(TCL_GetResult(tcl), "invalid command name \"nope\"", 28) == 0;
+
+    // source, which reads no files without stdio.h, until it's given a way to.
+    passed = passed && expect_code(tcl, "source main.tcl", TCL_ERROR, "couldn't read file \"main.tcl\": operation not supported");
+    TCL_SetReadFile(tcl, read_file, 0);
+    passed = passed && expect_code(tcl, "source other.tcl", TCL_ERROR, "couldn't read file \"other.tcl\": no such file or directory");
+    char message[64];
+    const char* expected = "main.tcl:2: invalid command name \"nope\"";
+    passed = passed && TCL_Eval(tcl, "source main.tcl") == TCL_ERROR && TCL_FormatError(tcl, message, sizeof(message)) == (int)custom_strlen(expected);
+    passed = passed && custom_memcmp(message, expected, custom_strlen(expected) + 1) == 0;
+    passed = passed && expect(tcl, "set sourced", "1");
     TCL_Quit(tcl);
     return passed ? 0 : 1;
 }
