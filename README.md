@@ -170,7 +170,8 @@ To have a smaller compilation, it's possible to use the following:
 #define MICROTCL_NO_LISTS          // No list commands, like lindex, lsort and split
 #define MICROTCL_NO_LIST_EXTRAS    // No lsearch, lsort, lreverse or lrepeat
 #define MICROTCL_NO_UPLEVEL        // No upvar or uplevel
-#define MICROTCL_NO_FORMAT         // No format or scan commands
+#define MICROTCL_NO_FORMAT         // No format command
+#define MICROTCL_NO_SCAN           // No scan command
 #define MICROTCL_NO_EXPR_FUNCTIONS // No expr functions, like abs() and round()
 #define MICROTCL_NO_MATH           // No expr math functions, like sqrt() and sin(), so no math.h or -lm
 #define MICROTCL_NO_SOURCE         // No source command, or TCL_SetReadFile()

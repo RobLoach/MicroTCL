@@ -734,8 +734,8 @@ MICROTCL_API void TCL_SetTrace(TCL* tcl, TCL_TraceFunc func, void* userdata);
  * - MICROTCL_NO_FLOAT: Whole numbers only, without the Float functions.
  * - MICROTCL_NO_STRING, MICROTCL_NO_STRING_IS: Leave out `string`, or only `string is`.
  * - MICROTCL_NO_LISTS, MICROTCL_NO_LIST_EXTRAS: Leave out list commands, or only the rarer ones.
- * - MICROTCL_NO_FORMAT, MICROTCL_NO_UPLEVEL, MICROTCL_NO_SOURCE: Leave out `format` and `scan`,
- *   `upvar` and `uplevel`, or `source`.
+ * - MICROTCL_NO_FORMAT, MICROTCL_NO_SCAN, MICROTCL_NO_UPLEVEL, MICROTCL_NO_SOURCE: Leave out
+ *   `format`, `scan`, `upvar` and `uplevel`, or `source`.
  * - MICROTCL_NO_EXPR_FUNCTIONS, MICROTCL_NO_MATH: Leave out `expr` functions, or only math.h's.
  * - MICROTCL_SQRTF, MICROTCL_SINF, and the like: The math.h functions, which may need -lm.
  */
@@ -5104,6 +5104,11 @@ static TCL_Result MicroTCL_CmdFormat(TCL* tcl, int argc, const char* argv[], voi
     return result;
 }
 
+#endif
+
+#ifndef MICROTCL_NO_SCAN
+/* Commands: scan */
+
 /*
  * Reads a whole number for scan, in decimal or hex, at most as big as an int. Hex takes the bits
  * of an unsigned int, like 0xFFFFFFFF for -1, as MicroTCL's numbers do.
@@ -5167,9 +5172,7 @@ static TCL_Result MicroTCL_CmdScan(TCL* tcl, int argc, const char* argv[], void*
     TCL_Result result = TCL_OK;
     for (const char* f = argv[2]; *f != '\0' && result == TCL_OK; f++) {
         if (MicroTCL_IsSpace(*f) || *f == '\n') {
-            while (MicroTCL_IsSpace(*p) || *p == '\n') {
-                p++;
-            }
+            p = MicroTCL_SkipWhite(p);
             continue;
         }
         if (*f != '%' || f[1] == '%') {
@@ -5189,9 +5192,7 @@ static TCL_Result MicroTCL_CmdScan(TCL* tcl, int argc, const char* argv[], void*
         char* text = NULL;
         int matched = 0;
         if (!stopped && conversion != 'c') {
-            while (MicroTCL_IsSpace(*p) || *p == '\n') {
-                p++;
-            }
+            p = MicroTCL_SkipWhite(p);
         }
         if (!stopped && *p != '\0') {
             int value = 0;
@@ -6118,6 +6119,8 @@ MICROTCL_API TCL* TCL_Init(void) {
         {"foreach", MicroTCL_CmdForeach, NULL},
 #ifndef MICROTCL_NO_FORMAT
         {"format", MicroTCL_CmdFormat, NULL},
+#endif
+#ifndef MICROTCL_NO_SCAN
         {"scan", MicroTCL_CmdScan, NULL},
 #endif
 #ifndef MICROTCL_NO_STDIO
