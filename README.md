@@ -193,7 +193,6 @@ Either way, `source` reads no files unless `TCL_SetReadFile()` is used.
 - The channels are `stdin`, `stdout` and `stderr`, without `open` or `close`
 - `source` has no `-encoding`
 - Arrays are variables named like `name(index)`, without the `array` command
-- `**` only takes whole exponents, though `pow()` takes any
 - `format`'s `l` size is accepted, but numbers are always `int`s
 - `switch` matches with `-exact` or `-glob`, without `-regexp` or `-nocase`
 - There's no `{*}`, namespaces (apart from `$::name` for a global), `regexp`, or `dict`
