@@ -121,27 +121,6 @@ static TCL_Result test_hello(TCL* tcl, int argc, const char* argv[], void* userd
     return TCL_SetResultf(tcl, "Hello, %s! (%d)", argv[1], *(int*)userdata);
 }
 
-/* rep text count: The text repeated, for long strings in the tests. */
-static TCL_Result test_repeat(TCL* tcl, int argc, const char* argv[], void* userdata) {
-    (void)userdata;
-    int count = 0;
-    if (TCL_CheckArgs(tcl, argc, 2, 2, "rep text count") != TCL_OK || TCL_ParseInt(tcl, argv[2], &count) != TCL_OK) {
-        return TCL_ERROR;
-    }
-    size_t length = strlen(argv[1]);
-    char* repeated = (char*)malloc(length * (size_t)count + 1);
-    if (repeated == NULL) {
-        return TCL_Error(tcl, "out of memory");
-    }
-    for (int i = 0; i < count; i++) {
-        memcpy(repeated + length * (size_t)i, argv[1], length);
-    }
-    repeated[length * (size_t)count] = '\0';
-    TCL_Result result = TCL_SetResult(tcl, repeated);
-    free(repeated);
-    return result;
-}
-
 static void test_parsing(TCL* tcl) {
     EVAL("set x 5", "5");
     EVAL("set x", "5");
@@ -634,7 +613,7 @@ static void test_strings(TCL* tcl) {
     EVAL("list [string match -nocase {A*[B-C]} abc] [string match -nocase {[a-c]} B] [string match {[a-c]} B]", "1 1 0");
     EVAL("list [string first a abca 1] [string first a abca end-1] [string first a abca -5] [string first z abc 0]", "3 3 0 -1");
     EVAL("list [string len abc] [string comp -noc A a] [string is int 5] [string is int -s {}]", "3 0 1 0");
-    EVAL_ERROR("string t abc", "unknown or ambiguous subcommand \"t\": must be compare, equal, first, index, is, length, match, range, tolower, toupper, or trim");
+    EVAL_ERROR("string t abc", "unknown or ambiguous subcommand \"t\": must be compare, equal, first, index, is, length, match, range, repeat, tolower, toupper, or trim");
     EVAL_ERROR("string compare -x a b", "bad option \"-x\": must be -nocase or -length");
     EVAL_ERROR("string compare -length a b", "wrong # args: should be \"string compare ?-nocase? ?-length int? string1 string2\"");
     EVAL_ERROR("string match -x a b", "bad option \"-x\": must be -nocase");
@@ -643,12 +622,13 @@ static void test_strings(TCL* tcl) {
     EVAL_ERROR("string is w 5", "ambiguous class \"w\": must be alnum, alpha, ascii, control, boolean, digit, double, entier, false, graph, integer, list, lower, print, punct, space, true, upper, wideinteger, wordchar, or xdigit");
     EVAL_ERROR("string", "wrong # args: should be \"string subcommand ?arg ...?\"");
     EVAL("string match {a\\*b[c-e]?*} a*bdxyz", "1");
-    EVAL("string match *a*a*a*a*a*a*a*a*a*b [rep a 60]", "0");
-    EVAL("string match [rep *a 20000] [rep a 20000]", "1");
+    EVAL("string match *a*a*a*a*a*a*a*a*a*b [string repeat a 60]", "0");
+    EVAL("string match [string repeat *a 20000] [string repeat a 20000]", "1");
     EVAL("list [string length \"{\"] [string length a{b] [list \"a {b\"] [expr {0 && [string length \"]\"]}]", "1 3 {a\\ \\{b} 0");
-    EVAL_ERROR("string repeat ab 3", "unknown or ambiguous subcommand \"repeat\": must be compare, equal, first, index, is, length, match, range, tolower, toupper, or trim");
-    EVAL_ERROR("string trimleft xxhixx x", "unknown or ambiguous subcommand \"trimleft\": must be compare, equal, first, index, is, length, match, range, tolower, toupper, or trim");
-    EVAL_ERROR("string bogus x", "unknown or ambiguous subcommand \"bogus\": must be compare, equal, first, index, is, length, match, range, tolower, toupper, or trim");
+    EVAL("string repeat ab 3", "ababab");
+    EVAL("string repeat ab 0", "");
+    EVAL_ERROR("string trimleft xxhixx x", "unknown or ambiguous subcommand \"trimleft\": must be compare, equal, first, index, is, length, match, range, repeat, tolower, toupper, or trim");
+    EVAL_ERROR("string bogus x", "unknown or ambiguous subcommand \"bogus\": must be compare, equal, first, index, is, length, match, range, repeat, tolower, toupper, or trim");
 
 
     // string is, for values and classes of characters.
@@ -668,16 +648,14 @@ static void test_format(TCL* tcl) {
     EVAL("format {%s is %d} x 5", "x is 5");
     EVAL("format frame_%03d.png 7", "frame_007.png");
     EVAL("format #%02x%02X%02x 255 128 0", "#ff8000");
-    EVAL("format {%5s|%-5s|%05s} ab ab ab", "   ab|ab   |000ab");
-    EVAL("format %5s \u00e9", "    \u00e9");
-    EVAL("format %.2s \u00e9\u00e9\u00e9", "\u00e9\u00e9");
-    EVAL("format {%+d % d %05d %.3d %-4d|} 5 5 -42 -5 3", "+5  5 -0042 -005 3   |");
-    EVAL("format {%x %#x %#X %#x} 255 255 255 0", "ff 0xff 0xFF 0");
+    EVAL("format {%5s|%-5s|%05s} ab ab ab", "   ab|ab   |   ab");
+    EVAL("format {%.2s|%5.1s|} abc abc", "ab|    a|");
+    EVAL("format {%05d %.3d %-4d|%-05d|} -42 -5 3 7", "-0042 -005 3   |00007|");
+    EVAL("format {%x %X %02x} 255 255 10", "ff FF 0a");
     EVAL("format {%d %u %x %i} -2147483648 -1 -1 7", "-2147483648 4294967295 ffffffff 7");
-    EVAL("format {%c%c%c} 65 233 128512", "A\u00e9\xf0\x9f\x98\x80");
-    EVAL("format {%c} -1", "\xef\xbf\xbd");
+    EVAL("format {%c%c%3c|} 65 66 67", "AB  C|");
     EVAL("format 100%%", "100%");
-    EVAL("format {%.2f %5.1f %06.2f %e %g %G} 3.14159 2 -1.5 12345.678 0.0001 1e-10", "3.14   2.0 -01.50 1.234568e+04 0.0001 1E-10");
+    EVAL("format {%.2f %5.1f %06.2f %-6.1f| %e %g %G} 3.14159 2 -1.5 2 12345.678 0.0001 1e-10", "3.14   2.0 -01.50 2.0   | 1.234568e+04 0.0001 1E-10");
     EVAL("format %s {a b} extra", "a b");
     EVAL_ERROR("format", "wrong # args: should be \"format formatString ?arg ...?\"");
     EVAL_ERROR("format %d", "not enough arguments for all format specifiers");
@@ -690,6 +668,9 @@ static void test_format(TCL* tcl) {
     EVAL_ERROR("format %*d 4 3", "bad field specifier \"*\"");
     EVAL_ERROR("format %ld 1", "bad field specifier \"l\"");
     EVAL_ERROR("format %o 8", "bad field specifier \"o\"");
+    EVAL_ERROR("format %+d 5", "bad field specifier \"+\"");
+    EVAL_ERROR("format {% d} 5", "bad field specifier \" \"");
+    EVAL_ERROR("format %#x 5", "bad field specifier \"#\"");
     EVAL_ERROR("format %99999999999d 1", "field width or precision too large");
 }
 
@@ -862,7 +843,7 @@ static void test_commands(TCL* tcl) {
     CHECK(TCL_SetResult(tcl, TCL_GetResult(tcl)) == TCL_OK && strcmp(TCL_GetResult(tcl), "abc") == 0);
     CHECK(TCL_SetResultf(tcl, "<%s>", TCL_GetResult(tcl)) == TCL_OK && strcmp(TCL_GetResult(tcl), "<abc>") == 0);
     CHECK(TCL_Error(tcl, "failed: %s", TCL_GetResult(tcl)) == TCL_ERROR && strcmp(TCL_GetResult(tcl), "failed: <abc>") == 0);
-    CHECK(TCL_Eval(tcl, "rep x 300") == TCL_OK);
+    CHECK(TCL_Eval(tcl, "string repeat x 300") == TCL_OK);
     CHECK(TCL_SetResultf(tcl, "<%s>", TCL_GetResult(tcl)) == TCL_OK && strlen(TCL_GetResult(tcl)) == 302);
     CHECK(strncmp(TCL_GetResult(tcl), "<x", 2) == 0 && strcmp(strchr(TCL_GetResult(tcl), '>'), ">") == 0);
 
@@ -874,7 +855,7 @@ static void test_commands(TCL* tcl) {
     TCL_SetResult(tcl, "abcdef");
     CHECK(TCL_SetResultf(tcl, "<%s>", strchr(TCL_GetResult(tcl), 'c')) == TCL_OK && strcmp(TCL_GetResult(tcl), "<cdef>") == 0);
     CHECK(TCL_Error(tcl, "failed: %s", strchr(TCL_GetResult(tcl), 'c')) == TCL_ERROR && strcmp(TCL_GetResult(tcl), "failed: cdef>") == 0);
-    CHECK(TCL_Eval(tcl, "set overlap [rep x 100][rep y 200]") == TCL_OK);
+    CHECK(TCL_Eval(tcl, "set overlap [string repeat x 100][string repeat y 200]") == TCL_OK);
     CHECK(TCL_SetResultf(tcl, "<%s>", strchr(TCL_GetResult(tcl), 'y')) == TCL_OK && strlen(TCL_GetResult(tcl)) == 202);
 
     // Without an interpreter, they fail rather than crash.
@@ -918,14 +899,14 @@ static void test_commands(TCL* tcl) {
     EVAL("set s {}; for {set i 0} {$i < 64} {incr i} {append s x}; string length $s", "64");
     EVAL_ERROR("append s x", "string too long");
     EVAL_ERROR("lappend s x", "string too long");
-    EVAL_ERROR("append new [rep x 40] [rep x 40]", "string too long");
+    EVAL_ERROR("append new [string repeat x 40] [string repeat x 40]", "string too long");
     EVAL("string length $s; info exists new", "0");
     EVAL("string length $s", "64");
     EVAL("string equal $s $s", "1");
     EVAL_ERROR("string equal $s ${s}x", "string too long");
     EVAL_ERROR("set t {}; while {1} {append t abcdefgh}", "string too long");
-    EVAL_ERROR("rep x 65", "string too long");
-    EVAL("string length [rep x 64]", "64");
+    EVAL_ERROR("string repeat x 65", "string too long");
+    EVAL("string length [string repeat x 64]", "64");
     EVAL_ERROR("set big \"$s$s\"", "string too long");
     EVAL_ERROR("list $s $s", "string too long");
     EVAL_ERROR("concat $s $s", "string too long");
@@ -933,12 +914,12 @@ static void test_commands(TCL* tcl) {
     EVAL_ERROR("expr {\"$s$s\" eq {}}", "string too long");
     EVAL_ERROR("proc all {args} {return $args}; all $s $s", "string too long");
     TCL_SetStringLimit(tcl, 0);
-    EVAL("string length [rep x 5000]", "5000");
+    EVAL("string length [string repeat x 5000]", "5000");
 
     // A big result is freed by the next command, rather than kept.
-    EVAL("string length [rep x 5000]", "5000");
+    EVAL("string length [string repeat x 5000]", "5000");
     CHECK(tcl->result.capacity <= 1024);
-    EVAL("set big [rep x 5000]; set y 1", "1");
+    EVAL("set big [string repeat x 5000]; set y 1", "1");
     CHECK(tcl->result.capacity <= 1024);
     EVAL("unset big", "");
     EVAL("string length \"$s$s\"", "128");
@@ -1468,7 +1449,6 @@ int main(void) {
     TCL* tcl = TCL_Init();
     CHECK(tcl != NULL);
     TCL_SetOutput(tcl, NULL, NULL);
-    CHECK(TCL_CreateCommand(tcl, "rep", test_repeat, NULL, NULL) == TCL_OK);
     test_all(tcl);
     TCL_Quit(tcl);
     TCL_Quit(NULL);

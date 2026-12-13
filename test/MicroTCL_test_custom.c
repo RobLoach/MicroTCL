@@ -199,7 +199,7 @@ int main(void) {
     passed = passed && expect(tcl, "proc sq {n} {expr {$n * $n}}; sq 12", "144");
     passed = passed && expect(tcl, "puts {discarded}; set l {}; foreach x {1 2 3} {lappend l [sq $x]}; set l", "1 4 9");
     passed = passed && expect(tcl, "info commands gets", "");
-    passed = passed && expect(tcl, "string length [string toupper abcdef]", "6");
+    passed = passed && expect(tcl, "string length [string repeat ab 3]", "6");
     passed = passed && expect(tcl, "puts stderr {discarded too}; lindex {a b} 1", "b");
     passed = passed && expect(tcl, "info commands l*", "lrange llength list lindex lassign lappend");
     passed = passed && expect(tcl, "list [info commands upvar] [info commands uplevel] [catch {string is int 5}]", "{} {} 1");

@@ -4724,10 +4724,7 @@ static TCL_Result MicroTCL_CmdPuts(TCL* tcl, int argc, const char* argv[], void*
 
 typedef struct MicroTCL_FormatSpec {
     int left;
-    int plus;
-    int space;
     int zero;
-    int alternate;
     int width;
     int precision; /* -1 when there isn't one. */
 } MicroTCL_FormatSpec;
@@ -4742,47 +4739,31 @@ static int MicroTCL_StringAppendRepeat(MicroTCL_String* string, char c, size_t c
 }
 
 /*
- * Appends the prefix, the zeros and then the text, padded to the field width in characters.
- * Like Tcl, the 0 flag pads whole numbers with zeros after their sign, and pads other text with
- * zeros on whichever side the spaces would go.
+ * Appends the sign, the zeros and then the text, padded with spaces to the field width in bytes.
+ * The 0 flag pads whole numbers with zeros after their sign instead.
  */
-static int MicroTCL_FormatField(MicroTCL_String* out, const MicroTCL_FormatSpec* spec, const char* prefix, size_t zeros, const char* text, size_t length, int isInt) {
-    size_t prefixLength = MICROTCL_STRLEN(prefix);
-    size_t count = prefixLength + zeros;
-    for (size_t i = 0; i < length; i++) {
-        count += ((unsigned char)text[i] & 0xC0) != 0x80;
-    }
+static int MicroTCL_FormatField(MicroTCL_String* out, const MicroTCL_FormatSpec* spec, int negative, size_t zeros, const char* text, size_t length, int isInt) {
+    size_t count = (size_t)negative + zeros + length;
     size_t padding = ((size_t)spec->width > count) ? (size_t)spec->width - count : 0;
-    char pad = ' ';
-    if (spec->zero && !isInt) {
-        pad = '0';
-    }
-    else if (spec->zero && spec->precision < 0) {
+    if (isInt && spec->zero && spec->precision < 0) {
         zeros += padding;
         padding = 0;
     }
-    if (!MicroTCL_StringReserve(out, prefixLength + zeros + length + padding)) {
+    if (!MicroTCL_StringReserve(out, count + padding)) {
         return 0;
     }
-    return (spec->left || MicroTCL_StringAppendRepeat(out, pad, padding)) &&
-        MicroTCL_StringAppend(out, prefix, prefixLength) &&
+    return (spec->left || MicroTCL_StringAppendRepeat(out, ' ', padding)) &&
+        MicroTCL_StringAppendRepeat(out, '-', (size_t)negative) &&
         MicroTCL_StringAppendRepeat(out, '0', zeros) &&
         MicroTCL_StringAppend(out, text, length) &&
-        (!spec->left || MicroTCL_StringAppendRepeat(out, pad, padding));
+        (!spec->left || MicroTCL_StringAppendRepeat(out, ' ', padding));
 }
 
 /* Formats a whole number, in decimal, or in hex for x and X. */
 static int MicroTCL_FormatInt(MicroTCL_String* out, const MicroTCL_FormatSpec* spec, char conversion, int value) {
-    int isSigned = conversion == 'd' || conversion == 'i';
-    int negative = isSigned && value < 0;
+    int negative = (conversion == 'd' || conversion == 'i') && value < 0;
     unsigned int magnitude = negative ? 0U - (unsigned int)value : (unsigned int)value;
-    unsigned int base = 10;
-    const char* prefix = negative ? "-" : (isSigned && spec->plus) ? "+" : (isSigned && spec->space) ? " " : "";
-    if (conversion == 'x' || conversion == 'X') {
-        base = 16;
-        prefix = (spec->alternate && magnitude != 0) ? "0x" : "";
-    }
-
+    unsigned int base = (conversion == 'x' || conversion == 'X') ? 16 : 10;
     const char* set = (conversion == 'X') ? "0123456789ABCDEF" : "0123456789abcdef";
     char digits[16];
     size_t length = 0;
@@ -4791,20 +4772,20 @@ static int MicroTCL_FormatInt(MicroTCL_String* out, const MicroTCL_FormatSpec* s
         magnitude /= base;
     } while (magnitude != 0);
     size_t zeros = ((size_t)spec->precision > length && spec->precision > 0) ? (size_t)spec->precision - length : 0;
-    return MicroTCL_FormatField(out, spec, prefix, zeros, digits + sizeof(digits) - length, length, 1);
+    return MicroTCL_FormatField(out, spec, negative, zeros, digits + sizeof(digits) - length, length, 1);
 }
 
 #ifndef MICROTCL_NO_FLOAT
-/* Formats a floating-point number through MICROTCL_VSNPRINTF, which handles every flag. */
+/* Formats a floating-point number through MICROTCL_VSNPRINTF, with the - and 0 flags. */
 static int MicroTCL_FormatFieldFloat(MicroTCL_String* out, const MicroTCL_FormatSpec* spec, char conversion, float value) {
-    char format[12];
+    char format[8];
     size_t i = 0;
     format[i++] = '%';
-    const int flags[] = {spec->left, spec->plus, spec->space, spec->zero, spec->alternate};
-    for (size_t flag = 0; flag < sizeof(flags) / sizeof(flags[0]); flag++) {
-        if (flags[flag]) {
-            format[i++] = "-+ 0#"[flag];
-        }
+    if (spec->left) {
+        format[i++] = '-';
+    }
+    if (spec->zero) {
+        format[i++] = '0';
     }
     format[i++] = '*';
     format[i++] = '.';
@@ -4859,26 +4840,10 @@ static TCL_Result MicroTCL_CmdFormat(TCL* tcl, int argc, const char* argv[], voi
         }
         p++;
 
-        MicroTCL_FormatSpec spec = {0, 0, 0, 0, 0, 0, -1};
-        for (;; p++) {
-            if (*p == '-') {
-                spec.left = 1;
-            }
-            else if (*p == '+') {
-                spec.plus = 1;
-            }
-            else if (*p == ' ') {
-                spec.space = 1;
-            }
-            else if (*p == '0') {
-                spec.zero = 1;
-            }
-            else if (*p == '#') {
-                spec.alternate = 1;
-            }
-            else {
-                break;
-            }
+        MicroTCL_FormatSpec spec = {0, 0, 0, -1};
+        for (; *p == '-' || *p == '0'; p++) {
+            spec.left |= *p == '-';
+            spec.zero |= *p == '0';
         }
 
         int ok = MicroTCL_FormatNumber(&p, &spec.width);
@@ -4916,30 +4881,24 @@ static TCL_Result MicroTCL_CmdFormat(TCL* tcl, int argc, const char* argv[], voi
                 }
                 break;
             case 'c': {
+                // The byte with the code, like 65 for A.
                 if (TCL_ParseInt(tcl, arg, &value) != TCL_OK) {
                     result = TCL_ERROR;
                     break;
                 }
-                MicroTCL_String character = MicroTCL_StringNew(tcl);
-                spec.precision = -1;
-                if (!MicroTCL_StringAppendUtf8(&character, (value < 0 || (unsigned long)value > 0x10FFFFUL) ? 0xFFFDUL : (unsigned long)value) ||
-                    !MicroTCL_FormatField(&out, &spec, "", 0, character.data, character.length, 0)) {
+                char character = (char)(unsigned char)value;
+                if (!MicroTCL_FormatField(&out, &spec, 0, 0, &character, 1, 0)) {
                     result = MicroTCL_OutOfMemory(tcl);
                 }
-                MicroTCL_StringFree(&character);
                 break;
             }
             case 's': {
-                // The precision is the most characters to use.
-                size_t length = 0;
-                size_t count = 0;
-                while (arg[length] != '\0') {
-                    if (((unsigned char)arg[length] & 0xC0) != 0x80 && spec.precision >= 0 && count++ == (size_t)spec.precision) {
-                        break;
-                    }
-                    length++;
+                // The precision is the most bytes to use.
+                size_t length = MICROTCL_STRLEN(arg);
+                if (spec.precision >= 0 && length > (size_t)spec.precision) {
+                    length = (size_t)spec.precision;
                 }
-                if (!MicroTCL_FormatField(&out, &spec, "", 0, arg, length, 0)) {
+                if (!MicroTCL_FormatField(&out, &spec, 0, 0, arg, length, 0)) {
                     result = MicroTCL_OutOfMemory(tcl);
                 }
                 break;
@@ -4961,14 +4920,9 @@ static TCL_Result MicroTCL_CmdFormat(TCL* tcl, int argc, const char* argv[], voi
                 break;
             }
 #endif
-            default: {
-                int length = 1;
-                while (((unsigned char)p[length] & 0xC0) == 0x80) {
-                    length++;
-                }
-                result = TCL_Error(tcl, "bad field specifier \"%.*s\"", length, p);
+            default:
+                result = TCL_Error(tcl, "bad field specifier \"%c\"", conversion);
                 break;
-            }
         }
         if (conversion != '\0') {
             p++;
@@ -5584,10 +5538,10 @@ static TCL_Result MicroTCL_CmdString(TCL* tcl, int argc, const char* argv[], voi
         return TCL_WrongArgs(tcl, "string subcommand ?arg ...?");
     }
     enum {
-        COMPARE, EQUAL, FIRST, INDEX, IS, LENGTH, MATCH, RANGE, TOLOWER, TOUPPER, TRIM
+        COMPARE, EQUAL, FIRST, INDEX, IS, LENGTH, MATCH, RANGE, REPEAT, TOLOWER, TOUPPER, TRIM
     };
     static const char* const subcommands[] = {
-        "compare", "equal", "first", "index", "is", "length", "match", "range", "tolower", "toupper", "trim"
+        "compare", "equal", "first", "index", "is", "length", "match", "range", "repeat", "tolower", "toupper", "trim"
     };
     int which = MicroTCL_Lookup(argv[1], subcommands, (int)(sizeof(subcommands) / sizeof(subcommands[0])));
 #ifdef MICROTCL_NO_STRING_IS
@@ -5688,11 +5642,26 @@ static TCL_Result MicroTCL_CmdString(TCL* tcl, int argc, const char* argv[], voi
             }
             return TCL_SetResultInt(tcl, MicroTCL_GlobMatch(argv[argc - 2], argv[argc - 1], argc == 5));
         }
+        case REPEAT: {
+            if (argc != 4) {
+                return TCL_WrongArgs(tcl, "string repeat string count");
+            }
+            int count = 0;
+            if (TCL_ParseInt(tcl, argv[3], &count) != TCL_OK) {
+                return TCL_ERROR;
+            }
+            MicroTCL_String repeated = MicroTCL_StringNew(tcl);
+            int ok = MicroTCL_StringReserve(&repeated, 0);
+            for (int i = 0; i < count && ok; i++) {
+                ok = MicroTCL_StringAppend(&repeated, text, (size_t)length);
+            }
+            return MicroTCL_SetResultString(tcl, &repeated, ok);
+        }
         default:
 #ifndef MICROTCL_NO_STRING_IS
-            return TCL_Error(tcl, "unknown or ambiguous subcommand \"%s\": must be compare, equal, first, index, is, length, match, range, tolower, toupper, or trim", argv[1]);
+            return TCL_Error(tcl, "unknown or ambiguous subcommand \"%s\": must be compare, equal, first, index, is, length, match, range, repeat, tolower, toupper, or trim", argv[1]);
 #else
-            return TCL_Error(tcl, "unknown or ambiguous subcommand \"%s\": must be compare, equal, first, index, length, match, range, tolower, toupper, or trim", argv[1]);
+            return TCL_Error(tcl, "unknown or ambiguous subcommand \"%s\": must be compare, equal, first, index, length, match, range, repeat, tolower, toupper, or trim", argv[1]);
 #endif
     }
 }
