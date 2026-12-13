@@ -1730,6 +1730,15 @@ MICROTCL_API TCL_Result TCL_CreateCommands(TCL* tcl, const TCL_CommandDef* comma
     return TCL_OK;
 }
 
+/* Calls a command's TCL_DeleteFunc and frees it, once it's out of the table. */
+static void MicroTCL_FreeCommand(MicroTCL_Command* command) {
+    if (command->deleteFunc != NULL) {
+        command->deleteFunc(command->userdata);
+    }
+    MICROTCL_FREE(command->entry.name);
+    MICROTCL_FREE(command);
+}
+
 MICROTCL_API int TCL_DeleteCommand(TCL* tcl, const char* name) {
     if (tcl == NULL || name == NULL) {
         return 0;
@@ -1740,11 +1749,7 @@ MICROTCL_API int TCL_DeleteCommand(TCL* tcl, const char* name) {
     }
     MicroTCL_Command* command = (MicroTCL_Command*)*link;
     MicroTCL_TableRemove(&tcl->commands, link);
-    if (command->deleteFunc != NULL) {
-        command->deleteFunc(command->userdata);
-    }
-    MICROTCL_FREE(command->entry.name);
-    MICROTCL_FREE(command);
+    MicroTCL_FreeCommand(command);
     return 1;
 }
 
@@ -5977,16 +5982,21 @@ MICROTCL_API void TCL_Quit(TCL* tcl) {
     if (tcl == NULL) {
         return;
     }
-    // Deleting shrinks the table, and a command's TCL_DeleteFunc could delete or add others, so the
-    // table is read again each time.
-    while (tcl->commands.count > 0) {
-        for (size_t i = 0; i < tcl->commands.size; i++) {
-            while (i < tcl->commands.size && tcl->commands.buckets[i] != NULL) {
-                TCL_DeleteCommand(tcl, tcl->commands.buckets[i]->name);
+    // The commands are taken out of the interpreter before they're freed, as a command's
+    // TCL_DeleteFunc could delete or add others.
+    while (tcl->commands.buckets != NULL) {
+        MicroTCL_Table commands = tcl->commands;
+        MicroTCL_Table none = {NULL, 0, 0};
+        tcl->commands = none;
+        for (size_t i = 0; i < commands.size; i++) {
+            while (commands.buckets[i] != NULL) {
+                MicroTCL_Command* command = (MicroTCL_Command*)commands.buckets[i];
+                commands.buckets[i] = command->entry.next;
+                MicroTCL_FreeCommand(command);
             }
         }
+        MICROTCL_FREE(commands.buckets);
     }
-    MICROTCL_FREE(tcl->commands.buckets);
     MicroTCL_FreeVars(tcl, &tcl->global);
     MicroTCL_StringFree(&tcl->result);
     MICROTCL_FREE(tcl->errorName);

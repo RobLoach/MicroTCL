@@ -1480,6 +1480,45 @@ static void test_out_of_memory(void) {
     CHECK(completed);
 }
 
+/* For test_quit(): the interpreter closing, and how many commands it has deleted. */
+static TCL* test_closing = NULL;
+static int test_closed = 0;
+
+static TCL_Result test_nothing(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)tcl;
+    (void)argc;
+    (void)argv;
+    (void)userdata;
+    return TCL_OK;
+}
+
+/* A TCL_DeleteFunc that, for the first command, deletes others and adds one, as the interpreter closes. */
+static void test_close(void* userdata) {
+    test_closed++;
+    if (userdata != NULL) {
+        char name[16];
+        for (int i = 0; i < 500; i++) {
+            snprintf(name, sizeof(name), "c%d", i);
+            TCL_DeleteCommand(test_closing, name);
+        }
+        TCL_CreateCommand(test_closing, "late", test_nothing, NULL, test_close);
+    }
+}
+
+/* TCL_Quit() deletes every command once, even when their TCL_DeleteFuncs delete or add others. */
+static void test_quit(void) {
+    test_closing = TCL_Init();
+    CHECK(test_closing != NULL);
+    for (int i = 0; i < 3000; i++) {
+        char name[16];
+        snprintf(name, sizeof(name), "c%d", i);
+        CHECK(TCL_CreateCommand(test_closing, name, test_nothing, (i == 2999) ? &test_closed : NULL, test_close) == TCL_OK);
+    }
+    TCL_Quit(test_closing);
+    CHECK(test_closed == 3001);
+    CHECK(test_allocations == 0);
+}
+
 int main(void) {
     TCL* tcl = TCL_Init();
     CHECK(tcl != NULL);
@@ -1492,6 +1531,7 @@ int main(void) {
     test_embedding();
     CHECK(test_allocations == 0);
 
+    test_quit();
     test_out_of_memory();
 
     printf("MicroTCL: %d of %d checks passed\n", tests - failures, tests);
