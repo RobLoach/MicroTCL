@@ -2245,10 +2245,7 @@ static int MicroTCL_LimitExceeded(TCL* tcl) {
 
 /* Counts a command, or a script being evaluated, failing beyond TCL_SetCommandLimit(). */
 static TCL_Result MicroTCL_CountCommand(TCL* tcl) {
-    if (tcl->commandLimit <= 0) {
-        return TCL_OK;
-    }
-    if (tcl->commandCount <= tcl->commandLimit) {
+    if (tcl->commandLimit > 0 && tcl->commandCount <= tcl->commandLimit) {
         tcl->commandCount++;
     }
     return MicroTCL_LimitExceeded(tcl) ? TCL_Error(tcl, "command count limit exceeded") : TCL_OK;
@@ -2831,26 +2828,6 @@ MICROTCL_API TCL_Result TCL_ParseInt(TCL* tcl, const char* text, int* value) {
     return TCL_Error(tcl, "expected integer but got \"%s\"", text != NULL ? text : "");
 }
 
-#ifndef MICROTCL_NO_FLOAT
-MICROTCL_API TCL_Result TCL_ParseFloat(TCL* tcl, const char* text, float* value) {
-    int number;
-    if (text != NULL && value != NULL) {
-        if (MicroTCL_ParseInt(text, &number)) {
-            *value = (float)number;
-            return TCL_OK;
-        }
-        if (MicroTCL_ParseFloat(text, value)) {
-            if (*value > 3.40282347e38f || *value < -3.40282347e38f) {
-                return TCL_Error(tcl, "floating-point value \"%s\" too large for a float", text);
-            }
-            return TCL_OK;
-        }
-    }
-    return TCL_Error(tcl, "expected floating-point number but got \"%s\"", text != NULL ? text : "");
-}
-
-#endif
-
 MICROTCL_API TCL_Result TCL_ParseBoolean(TCL* tcl, const char* text, int* value) {
     if (text != NULL && value != NULL && MicroTCL_ParseBoolean(text, value)) {
         return TCL_OK;
@@ -2911,13 +2888,6 @@ MICROTCL_API int TCL_FormatError(TCL* tcl, char* buffer, size_t size) {
     return MicroTCL_Format(buffer, size, "%s", message);
 }
 
-#if !defined(MICROTCL_NO_FLOAT) && !defined(MICROTCL_FTOA)
-/* Whether the text reads back as the float. */
-static int MicroTCL_ReadsBack(const char* text, float value) {
-    return MICROTCL_STRTOF(text, NULL) == value;
-}
-#endif
-
 #ifndef MICROTCL_NO_FLOAT
 
 /*
@@ -2955,7 +2925,7 @@ static void MicroTCL_FormatFloat(float value, char* buffer, size_t size) {
     while (fewest < digits) {
         int middle = (fewest + digits) / 2;
         MicroTCL_Format(buffer, size, "%.*e", middle - 1, (double)value);
-        if (MicroTCL_ReadsBack(buffer, value)) {
+        if (MICROTCL_STRTOF(buffer, NULL) == value) {
             digits = middle;
         }
         else {
@@ -3025,6 +2995,23 @@ static void MicroTCL_FormatFloat(float value, char* buffer, size_t size) {
     fixed[length] = '\0';
     MicroTCL_Format(buffer, size, "%s", fixed);
 #endif
+}
+
+MICROTCL_API TCL_Result TCL_ParseFloat(TCL* tcl, const char* text, float* value) {
+    int number;
+    if (text != NULL && value != NULL) {
+        if (MicroTCL_ParseInt(text, &number)) {
+            *value = (float)number;
+            return TCL_OK;
+        }
+        if (MicroTCL_ParseFloat(text, value)) {
+            if (*value > 3.40282347e38f || *value < -3.40282347e38f) {
+                return TCL_Error(tcl, "floating-point value \"%s\" too large for a float", text);
+            }
+            return TCL_OK;
+        }
+    }
+    return TCL_Error(tcl, "expected floating-point number but got \"%s\"", text != NULL ? text : "");
 }
 
 MICROTCL_API TCL_Result TCL_SetResultFloat(TCL* tcl, float value) {
@@ -4360,28 +4347,6 @@ static int MicroTCL_ExprTernary(MicroTCL_Expr* expr, MicroTCL_Value* out) {
     return ok;
 }
 
-static TCL_Result MicroTCL_EvalExpr(TCL* tcl, const char* expression);
-
-MICROTCL_API TCL_Result TCL_EvalExpr(TCL* tcl, const char* expression) {
-    if (tcl == NULL || expression == NULL) {
-        return TCL_ERROR;
-    }
-
-    // [Commands] in the expression are within it, which may be a word of the command running.
-    MicroTCL_Eval eval;
-    eval.text = expression;
-    eval.line = 0;
-    eval.words = NULL;
-    eval.parent = tcl->eval;
-    if (tcl->depth == 0) {
-        tcl->commandCount = 0;
-    }
-    tcl->eval = &eval;
-    TCL_Result result = MicroTCL_EvalExpr(tcl, expression);
-    tcl->eval = eval.parent;
-    return result;
-}
-
 static TCL_Result MicroTCL_EvalExpr(TCL* tcl, const char* expression) {
     MicroTCL_Expr expr;
     expr.tcl = tcl;
@@ -4409,6 +4374,26 @@ static TCL_Result MicroTCL_EvalExpr(TCL* tcl, const char* expression) {
     char buffer[32];
     TCL_Result result = TCL_SetResult(tcl, MicroTCL_ValueString(&value, buffer, sizeof(buffer)));
     MicroTCL_ValueFree(&value);
+    return result;
+}
+
+MICROTCL_API TCL_Result TCL_EvalExpr(TCL* tcl, const char* expression) {
+    if (tcl == NULL || expression == NULL) {
+        return TCL_ERROR;
+    }
+
+    // [Commands] in the expression are within it, which may be a word of the command running.
+    MicroTCL_Eval eval;
+    eval.text = expression;
+    eval.line = 0;
+    eval.words = NULL;
+    eval.parent = tcl->eval;
+    if (tcl->depth == 0) {
+        tcl->commandCount = 0;
+    }
+    tcl->eval = &eval;
+    TCL_Result result = MicroTCL_EvalExpr(tcl, expression);
+    tcl->eval = eval.parent;
     return result;
 }
 
@@ -6190,21 +6175,21 @@ static TCL_Result MicroTCL_StringIs(TCL* tcl, int argc, const char* argv[]) {
         return TCL_Error(tcl, "bad option \"%s\": must be -strict", argv[3]);
     }
     static const char* const classes[] = {"alnum", "alpha", "ascii", "control", "boolean", "digit", "double", "entier", "false", "graph", "integer", "list", "lower", "print", "punct", "space", "true", "upper", "wideinteger", "wordchar", "xdigit"};
-    static const char* const characters[] = {"alnum", "alpha", "ascii", "control", "digit", "graph", "lower", "print", "punct", "space", "upper", "wordchar", "xdigit"};
+    // Each class's number for MicroTCL_IsClass(), or -1 when it isn't made of characters.
+    static const signed char characters[] = {0, 1, 2, 3, -1, 4, -1, -1, -1, 5, -1, -1, 6, 7, 8, 9, -1, 10, -1, 11, 12};
     int found = MicroTCL_Lookup(argv[2], classes, (int)(sizeof(classes) / sizeof(classes[0])));
     if (found < 0) {
         return TCL_Error(tcl, "%s class \"%s\": must be alnum, alpha, ascii, control, boolean, digit, double, entier, false, graph, integer, list, lower, print, punct, space, true, upper, wideinteger, wordchar, or xdigit", (found == -2) ? "ambiguous" : "bad", argv[2]);
     }
     const char* kind = classes[found];
     const char* text = argv[argc - 1];
-    for (int which = 0; which < (int)(sizeof(characters) / sizeof(characters[0])); which++) {
-        if (MicroTCL_StrEqual(kind, characters[which])) {
-            int is = !strict || *text != '\0';
-            for (const char* p = text; *p != '\0' && is; p++) {
-                is = MicroTCL_IsClass(which, (unsigned char)*p);
-            }
-            return TCL_SetResultInt(tcl, is);
+    int which = characters[found];
+    if (which >= 0) {
+        int is = !strict || *text != '\0';
+        for (const char* p = text; *p != '\0' && is; p++) {
+            is = MicroTCL_IsClass(which, (unsigned char)*p);
         }
+        return TCL_SetResultInt(tcl, is);
     }
     // Empty is any of them, unless it's strict.
     if (*text == '\0') {
