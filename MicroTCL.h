@@ -914,6 +914,7 @@ typedef struct MicroTCL_Var {
     MicroTCL_Entry entry; /* First, so a pointer to its entry is a pointer to it. */
     MicroTCL_String value; /* Grows in place, like with append. Its data is NULL when the variable doesn't exist yet, like a global not yet set. */
     struct MicroTCL_Var* link;
+    int links; /* How many variables link to it, which keep it from being freed when it's unset. */
 } MicroTCL_Var;
 
 /* The variables of the global scope, or of a procedure call. */
@@ -1512,17 +1513,22 @@ static MicroTCL_Var* MicroTCL_FindVar(MicroTCL_Frame* frame, const char* name, s
     return (link != NULL) ? (MicroTCL_Var*)*link : NULL;
 }
 
+/* The frame a variable's name is in: the current one, or the global one for a ::name, without the ::. */
+static MicroTCL_Frame* MicroTCL_VarFrame(TCL* tcl, const char** name, size_t* length) {
+    if (*length >= 2 && (*name)[0] == ':' && (*name)[1] == ':') {
+        *name += 2;
+        *length -= 2;
+        return &tcl->global;
+    }
+    return tcl->frame;
+}
+
 /*
  * Finds a variable in the current frame, or the global one for a ::name, following `global` and
  * `upvar` links, optionally creating it.
  */
 static MicroTCL_Var* MicroTCL_LookupVar(TCL* tcl, const char* name, size_t length, int create) {
-    MicroTCL_Frame* frame = tcl->frame;
-    if (length >= 2 && name[0] == ':' && name[1] == ':') {
-        frame = &tcl->global;
-        name += 2;
-        length -= 2;
-    }
+    MicroTCL_Frame* frame = MicroTCL_VarFrame(tcl, &name, &length);
     MicroTCL_Var* var = MicroTCL_FindVar(frame, name, length);
     if (var == NULL && create) {
         var = (MicroTCL_Var*)MICROTCL_MALLOC(sizeof(MicroTCL_Var));
@@ -1537,6 +1543,7 @@ static MicroTCL_Var* MicroTCL_LookupVar(TCL* tcl, const char* name, size_t lengt
         }
         var->value = MicroTCL_StringNew(tcl);
         var->link = NULL;
+        var->links = 0;
     }
     while (var != NULL && var->link != NULL) {
         var = var->link;
@@ -1544,18 +1551,40 @@ static MicroTCL_Var* MicroTCL_LookupVar(TCL* tcl, const char* name, size_t lengt
     return var;
 }
 
+/* Links a variable to another, like `global` and `upvar` do, counting the links to each. */
+static void MicroTCL_Link(MicroTCL_Var* var, MicroTCL_Var* target) {
+    if (var->link != NULL) {
+        var->link->links--;
+    }
+    target->links++;
+    var->link = target;
+}
+
+static void MicroTCL_FreeVar(TCL* tcl, MicroTCL_Var* var) {
+    if (tcl->resultVar == &var->value) {
+        MicroTCL_Result(tcl);
+    }
+    MICROTCL_FREE(var->entry.name);
+    MicroTCL_StringFree(&var->value);
+    MICROTCL_FREE(var);
+}
+
 /* Frees a frame's variables, as its procedure returns or the interpreter closes. */
 static void MicroTCL_FreeVars(TCL* tcl, MicroTCL_Frame* frame) {
+    // Its links go first, while what they link to, which may be in this frame, is still there.
+    for (size_t i = 0; i < frame->vars.size; i++) {
+        for (MicroTCL_Entry* entry = frame->vars.buckets[i]; entry != NULL; entry = entry->next) {
+            MicroTCL_Var* var = (MicroTCL_Var*)entry;
+            if (var->link != NULL) {
+                var->link->links--;
+            }
+        }
+    }
     for (size_t i = 0; i < frame->vars.size; i++) {
         while (frame->vars.buckets[i] != NULL) {
             MicroTCL_Var* var = (MicroTCL_Var*)frame->vars.buckets[i];
             frame->vars.buckets[i] = var->entry.next;
-            if (tcl->resultVar == &var->value) {
-                MicroTCL_Result(tcl);
-            }
-            MICROTCL_FREE(var->entry.name);
-            MicroTCL_StringFree(&var->value);
-            MICROTCL_FREE(var);
+            MicroTCL_FreeVar(tcl, var);
         }
     }
     MICROTCL_FREE(frame->vars.buckets);
@@ -1612,15 +1641,29 @@ MICROTCL_API int TCL_UnsetVar(TCL* tcl, const char* name) {
         return 0;
     }
 
-    // The variable keeps its place until its frame ends, as `global` and `upvar` may link to it.
-    MicroTCL_Var* target = MicroTCL_LookupVar(tcl, name, MICROTCL_STRLEN(name), 0);
-    if (target == NULL) {
+    size_t length = MICROTCL_STRLEN(name);
+    MicroTCL_Frame* frame = MicroTCL_VarFrame(tcl, &name, &length);
+    MicroTCL_Entry** slot = MicroTCL_TableFind(&frame->vars, name, length);
+    if (slot == NULL) {
         return 0;
+    }
+    MicroTCL_Var* target = (MicroTCL_Var*)*slot;
+    while (target->link != NULL) {
+        target = target->link;
+    }
+    int existed = target->value.data != NULL;
+
+    // It's freed, unless it's unset through a link, or `global` or `upvar` link to it, which keeps
+    // its place, unset, until nothing does.
+    if (target == (MicroTCL_Var*)*slot && target->links == 0) {
+        *slot = target->entry.next;
+        frame->vars.count--;
+        MicroTCL_FreeVar(tcl, target);
+        return existed;
     }
     if (tcl->resultVar == &target->value) {
         MicroTCL_Result(tcl);
     }
-    int existed = target->value.data != NULL;
     MicroTCL_StringFree(&target->value);
     return existed;
 }
@@ -4240,7 +4283,7 @@ static TCL_Result MicroTCL_CmdGlobal(TCL* tcl, int argc, const char* argv[], voi
         if (local == NULL) {
             return MicroTCL_OutOfMemory(tcl);
         }
-        local->link = global;
+        MicroTCL_Link(local, global);
     }
     return TCL_OK;
 }
@@ -4513,7 +4556,7 @@ static TCL_Result MicroTCL_CmdUpvar(TCL* tcl, int argc, const char* argv[], void
                 return MicroTCL_OutOfMemory(tcl);
             }
         }
-        existing->link = target;
+        MicroTCL_Link(existing, target);
     }
     return TCL_SetResult(tcl, "");
 }

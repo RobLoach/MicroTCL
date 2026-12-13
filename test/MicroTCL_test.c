@@ -1144,6 +1144,16 @@ static void test_scopes(TCL* tcl) {
     EVAL_ERROR("proc u {} {upvar 5 x y}; u", "bad level \"5\"");
     EVAL_ERROR("proc u3 {} {set y 1; upvar 1 x y}; u3", "variable \"y\" already exists");
 
+    // Unsetting frees a variable, unless something links to it, so its memory doesn't grow.
+    EVAL("set churn 0; for {set i 0} {$i < 100} {incr i} {set u($i) $i; unset u($i)}", "");
+    long before = test_allocations;
+    EVAL("for {set i 0} {$i < 1000} {incr i} {set u($i) $i; unset u($i)}", "");
+    CHECK(test_allocations == before);
+    EVAL("proc keep {} {global kept; set kept 1}; keep; unset kept; info exists kept", "0");
+    EVAL("keep; set kept", "1");
+    EVAL("proc lk {} {upvar 1 lv l; unset l; set l 2}; proc lo {} {set lv 1; lk; set lv}; lo", "2");
+    EVAL("proc la {} {set a 1; upvar 0 a b; unset a; set b 3; set a}; la", "3");
+
     // ::names are global, either side of upvar, and global ::name links the local name.
     EVAL("proc gz {} {upvar 1 y ::z; set ::z 7}; gz; list $y $z", "7 7");
     EVAL("set gx 0; proc gl {} {global ::gx; set gx 5}; gl; set gx", "5");
