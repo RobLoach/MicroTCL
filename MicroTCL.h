@@ -179,6 +179,8 @@ typedef struct TCL_CommandDef {
     void* userdata; /**< A pointer handed to the function. */
 } TCL_CommandDef;
 
+/* Interpreters */
+
 /**
  * Get the version of MicroTCL that is linked against.
  *
@@ -199,6 +201,24 @@ MICROTCL_API TCL* TCL_Init(void);
  * @param tcl the interpreter. NULL is ignored.
  */
 MICROTCL_API void TCL_Quit(TCL* tcl);
+
+/**
+ * Set a pointer for the application's own use.
+ *
+ * @param tcl the interpreter.
+ * @param userdata the pointer.
+ */
+MICROTCL_API void TCL_SetUserData(TCL* tcl, void* userdata);
+
+/**
+ * Get the pointer given to TCL_SetUserData().
+ *
+ * @param tcl the interpreter.
+ * @returns the pointer.
+ */
+MICROTCL_API void* TCL_GetUserData(TCL* tcl);
+
+/* Evaluating scripts */
 
 /**
  * Evaluate a script.
@@ -249,42 +269,12 @@ MICROTCL_API TCL_Result TCL_Call(TCL* tcl, int argc, const char* argv[]);
 MICROTCL_API TCL_Result TCL_EvalExpr(TCL* tcl, const char* expression);
 
 /**
- * Get the result of the last evaluation or command, or its error message.
+ * Whether a script has its braces, brackets and quotes closed, and doesn't end with a backslash.
  *
- * @param tcl the interpreter.
- * @returns the result, valid until the result changes, like with TCL_SetResult() or TCL_Eval().
+ * @param script the script so far.
+ * @returns 1 when it's complete, or 0.
  */
-MICROTCL_API const char* TCL_GetResult(TCL* tcl);
-
-/**
- * Get the line of the innermost command that failed, even within braced bodies and procedures.
- *
- * Where it can't be known, like in a script built by substitution or `eval`, it's the line of the
- * command that ran it. A command's own TCL_Error() is on the command's line.
- *
- * @param tcl the interpreter.
- * @returns the line, starting at 1, or 0 if there was no error.
- */
-MICROTCL_API int TCL_GetErrorLine(TCL* tcl);
-
-/**
- * Get the name, from TCL_EvalNamed(), of the script the error is in.
- *
- * @param tcl the interpreter.
- * @returns the name, or "" when there's none or no error, so it can always be printed.
- */
-MICROTCL_API const char* TCL_GetErrorName(TCL* tcl);
-
-/**
- * Write the error into a buffer, like snprintf(), as "name:line: message", "line 12: message" for
- * an unnamed script of more than one line, or only the message. It changes nothing, so can repeat.
- *
- * @param tcl the interpreter, just after an evaluation failed.
- * @param buffer where to write, NUL-terminated and cut to fit, or NULL with a size of 0.
- * @param size how many bytes the buffer has.
- * @returns the full length, not counting the NUL, so size or more when cut, or -1 on failure.
- */
-MICROTCL_API int TCL_FormatError(TCL* tcl, char* buffer, size_t size);
+MICROTCL_API int TCL_IsComplete(const char* script);
 
 /**
  * Stop the script from within a command, like for an exit command. Nothing in the script can
@@ -295,13 +285,44 @@ MICROTCL_API int TCL_FormatError(TCL* tcl, char* buffer, size_t size);
  */
 MICROTCL_API TCL_Result TCL_Stop(TCL* tcl);
 
+/* Results */
+
 /**
- * Whether a script has its braces, brackets and quotes closed, and doesn't end with a backslash.
+ * Get the result of the last evaluation or command, or its error message.
  *
- * @param script the script so far.
- * @returns 1 when it's complete, or 0.
+ * @param tcl the interpreter.
+ * @returns the result, valid until the result changes, like with TCL_SetResult() or TCL_Eval().
  */
-MICROTCL_API int TCL_IsComplete(const char* script);
+MICROTCL_API const char* TCL_GetResult(TCL* tcl);
+
+/**
+ * Get the result as a whole number, like TCL_ParseInt() with TCL_GetResult().
+ *
+ * @param tcl the interpreter.
+ * @param value where to put the number.
+ * @returns TCL_OK, or TCL_ERROR.
+ */
+MICROTCL_API TCL_Result TCL_GetResultInt(TCL* tcl, int* value);
+
+#ifndef MICROTCL_NO_FLOAT
+/**
+ * Get the result as a float, like TCL_ParseFloat() with TCL_GetResult().
+ *
+ * @param tcl the interpreter.
+ * @param value where to put the number.
+ * @returns TCL_OK, or TCL_ERROR.
+ */
+MICROTCL_API TCL_Result TCL_GetResultFloat(TCL* tcl, float* value);
+#endif
+
+/**
+ * Get the result as a boolean, like TCL_ParseBoolean() with TCL_GetResult().
+ *
+ * @param tcl the interpreter.
+ * @param value where to put the boolean, as 1 or 0.
+ * @returns TCL_OK, or TCL_ERROR.
+ */
+MICROTCL_API TCL_Result TCL_GetResultBoolean(TCL* tcl, int* value);
 
 /**
  * Set the result of a command.
@@ -313,23 +334,13 @@ MICROTCL_API int TCL_IsComplete(const char* script);
 MICROTCL_API TCL_Result TCL_SetResult(TCL* tcl, const char* text);
 
 /**
- * Set the result of a command to a list of the items, quoting each as needed.
- *
- * @param tcl the interpreter.
- * @param count how many items there are.
- * @param items the items.
- * @returns TCL_OK, or TCL_ERROR if out of memory.
- */
-MICROTCL_API TCL_Result TCL_SetResultList(TCL* tcl, int count, const char* const* items);
-
-/**
  * Set the result of a command, formatted like printf().
  *
  * @param tcl the interpreter.
  * @param format the format. The arguments can include the result itself.
  * @returns TCL_OK, or TCL_ERROR if out of memory.
  */
-MICROTCL_API TCL_Result TCL_SetResultf(TCL* tcl, const char* format, ...);
+MICROTCL_API TCL_Result TCL_SetResultFormat(TCL* tcl, const char* format, ...);
 
 /**
  * Set the result of a command to a whole number.
@@ -361,6 +372,18 @@ MICROTCL_API TCL_Result TCL_SetResultFloat(TCL* tcl, float value);
 MICROTCL_API TCL_Result TCL_SetResultBoolean(TCL* tcl, int value);
 
 /**
+ * Set the result of a command to a list of the items, quoting each as needed.
+ *
+ * @param tcl the interpreter.
+ * @param count how many items there are.
+ * @param items the items.
+ * @returns TCL_OK, or TCL_ERROR if out of memory.
+ */
+MICROTCL_API TCL_Result TCL_SetResultList(TCL* tcl, int count, const char* const* items);
+
+/* Errors */
+
+/**
  * Set an error message, formatted like printf(), on the line of the command that returns it.
  *
  * @param tcl the interpreter.
@@ -389,6 +412,38 @@ MICROTCL_API TCL_Result TCL_WrongArgs(TCL* tcl, const char* usage);
  * @returns TCL_OK, or TCL_ERROR.
  */
 MICROTCL_API TCL_Result TCL_CheckArgs(TCL* tcl, int argc, int minimum, int maximum, const char* usage);
+
+/**
+ * Get the line of the innermost command that failed, even within braced bodies and procedures.
+ *
+ * Where it can't be known, like in a script built by substitution or `eval`, it's the line of the
+ * command that ran it. A command's own TCL_Error() is on the command's line.
+ *
+ * @param tcl the interpreter.
+ * @returns the line, starting at 1, or 0 if there was no error.
+ */
+MICROTCL_API int TCL_GetErrorLine(TCL* tcl);
+
+/**
+ * Get the name, from TCL_EvalNamed(), of the script the error is in.
+ *
+ * @param tcl the interpreter.
+ * @returns the name, or "" when there's none or no error, so it can always be printed.
+ */
+MICROTCL_API const char* TCL_GetErrorName(TCL* tcl);
+
+/**
+ * Write the error into a buffer, like snprintf(), as "name:line: message", "line 12: message" for
+ * an unnamed script of more than one line, or only the message. It changes nothing, so can repeat.
+ *
+ * @param tcl the interpreter, just after an evaluation failed.
+ * @param buffer where to write, NUL-terminated and cut to fit, or NULL with a size of 0.
+ * @param size how many bytes the buffer has.
+ * @returns the full length, not counting the NUL, so size or more when cut, or -1 on failure.
+ */
+MICROTCL_API int TCL_FormatError(TCL* tcl, char* buffer, size_t size);
+
+/* Commands */
 
 /**
  * Add a command, replacing any with the same name.
@@ -429,6 +484,8 @@ MICROTCL_API TCL_Result TCL_CreateCommands(TCL* tcl, const TCL_CommandDef* comma
  */
 MICROTCL_API int TCL_DeleteCommand(TCL* tcl, const char* name);
 
+/* Variables */
+
 /**
  * Get a variable's value, in the current procedure or globally.
  *
@@ -437,6 +494,38 @@ MICROTCL_API int TCL_DeleteCommand(TCL* tcl, const char* name);
  * @returns the value, valid until the variable changes, or NULL if it doesn't exist.
  */
 MICROTCL_API const char* TCL_GetVar(TCL* tcl, const char* name);
+
+/**
+ * Get a variable as a whole number, like TCL_ParseInt() with TCL_GetVar().
+ *
+ * @param tcl the interpreter.
+ * @param name the variable's name.
+ * @param value where to put the number.
+ * @returns TCL_OK, or TCL_ERROR if it doesn't exist or isn't an integer.
+ */
+MICROTCL_API TCL_Result TCL_GetVarInt(TCL* tcl, const char* name, int* value);
+
+#ifndef MICROTCL_NO_FLOAT
+/**
+ * Get a variable as a float, like TCL_ParseFloat() with TCL_GetVar().
+ *
+ * @param tcl the interpreter.
+ * @param name the variable's name.
+ * @param value where to put the number.
+ * @returns TCL_OK, or TCL_ERROR if it doesn't exist or isn't a number.
+ */
+MICROTCL_API TCL_Result TCL_GetVarFloat(TCL* tcl, const char* name, float* value);
+#endif
+
+/**
+ * Get a variable as a boolean, like TCL_ParseBoolean() with TCL_GetVar().
+ *
+ * @param tcl the interpreter.
+ * @param name the variable's name.
+ * @param value where to put the boolean, as 1 or 0.
+ * @returns TCL_OK, or TCL_ERROR if it doesn't exist or isn't a boolean.
+ */
+MICROTCL_API TCL_Result TCL_GetVarBoolean(TCL* tcl, const char* name, int* value);
 
 /**
  * Set a variable, in the current procedure or globally.
@@ -471,28 +560,6 @@ MICROTCL_API TCL_Result TCL_SetVarFloat(TCL* tcl, const char* name, float value)
 #endif
 
 /**
- * Get a variable as a whole number, like TCL_ParseInt() with TCL_GetVar().
- *
- * @param tcl the interpreter.
- * @param name the variable's name.
- * @param value where to put the number.
- * @returns TCL_OK, or TCL_ERROR if it doesn't exist or isn't an integer.
- */
-MICROTCL_API TCL_Result TCL_GetVarInt(TCL* tcl, const char* name, int* value);
-
-#ifndef MICROTCL_NO_FLOAT
-/**
- * Get a variable as a float, like TCL_ParseFloat() with TCL_GetVar().
- *
- * @param tcl the interpreter.
- * @param name the variable's name.
- * @param value where to put the number.
- * @returns TCL_OK, or TCL_ERROR if it doesn't exist or isn't a number.
- */
-MICROTCL_API TCL_Result TCL_GetVarFloat(TCL* tcl, const char* name, float* value);
-#endif
-
-/**
  * Set a variable to a boolean, as "1" or "0", like TCL_SetVar().
  *
  * @param tcl the interpreter.
@@ -503,16 +570,6 @@ MICROTCL_API TCL_Result TCL_GetVarFloat(TCL* tcl, const char* name, float* value
 MICROTCL_API TCL_Result TCL_SetVarBoolean(TCL* tcl, const char* name, int value);
 
 /**
- * Get a variable as a boolean, like TCL_ParseBoolean() with TCL_GetVar().
- *
- * @param tcl the interpreter.
- * @param name the variable's name.
- * @param value where to put the boolean, as 1 or 0.
- * @returns TCL_OK, or TCL_ERROR if it doesn't exist or isn't a boolean.
- */
-MICROTCL_API TCL_Result TCL_GetVarBoolean(TCL* tcl, const char* name, int* value);
-
-/**
  * Delete a variable, in the current procedure or globally.
  *
  * @param tcl the interpreter.
@@ -520,6 +577,8 @@ MICROTCL_API TCL_Result TCL_GetVarBoolean(TCL* tcl, const char* name, int* value
  * @returns true if the variable existed.
  */
 MICROTCL_API int TCL_UnsetVar(TCL* tcl, const char* name);
+
+/* Values and lists */
 
 /**
  * Parse a whole number, like "42", "-7" or "0x1f". Hex, octal and binary go up to UINT_MAX, as
@@ -555,35 +614,6 @@ MICROTCL_API TCL_Result TCL_ParseFloat(TCL* tcl, const char* text, float* value)
 MICROTCL_API TCL_Result TCL_ParseBoolean(TCL* tcl, const char* text, int* value);
 
 /**
- * Get the result as a whole number, like TCL_ParseInt() with TCL_GetResult().
- *
- * @param tcl the interpreter.
- * @param value where to put the number.
- * @returns TCL_OK, or TCL_ERROR.
- */
-MICROTCL_API TCL_Result TCL_GetResultInt(TCL* tcl, int* value);
-
-#ifndef MICROTCL_NO_FLOAT
-/**
- * Get the result as a float, like TCL_ParseFloat() with TCL_GetResult().
- *
- * @param tcl the interpreter.
- * @param value where to put the number.
- * @returns TCL_OK, or TCL_ERROR.
- */
-MICROTCL_API TCL_Result TCL_GetResultFloat(TCL* tcl, float* value);
-#endif
-
-/**
- * Get the result as a boolean, like TCL_ParseBoolean() with TCL_GetResult().
- *
- * @param tcl the interpreter.
- * @param value where to put the boolean, as 1 or 0.
- * @returns TCL_OK, or TCL_ERROR.
- */
-MICROTCL_API TCL_Result TCL_GetResultBoolean(TCL* tcl, int* value);
-
-/**
  * Split a Tcl list into its elements.
  *
  * @param tcl the interpreter, for the error message.
@@ -608,6 +638,8 @@ MICROTCL_API char* TCL_MergeList(int count, const char* const* items);
  * @param memory the memory. NULL is ignored.
  */
 MICROTCL_API void TCL_Free(void* memory);
+
+/* Input, output and files */
 
 /**
  * Set where `puts` writes. Defaults to MICROTCL_OUTPUT.
@@ -649,13 +681,7 @@ MICROTCL_API void TCL_SetInput(TCL* tcl, TCL_InputFunc func, void* userdata);
 MICROTCL_API void TCL_SetReadFile(TCL* tcl, TCL_ReadFileFunc func, void* userdata);
 #endif
 
-/**
- * Set a pointer for the application's own use.
- *
- * @param tcl the interpreter.
- * @param userdata the pointer.
- */
-MICROTCL_API void TCL_SetUserData(TCL* tcl, void* userdata);
+/* Limits and tracing */
 
 /**
  * Set the most commands each TCL_Eval() or TCL_EvalExpr() can run, counting each script evaluated
@@ -665,15 +691,6 @@ MICROTCL_API void TCL_SetUserData(TCL* tcl, void* userdata);
  * @param limit the most commands, or 0 for no limit, the default.
  */
 MICROTCL_API void TCL_SetCommandLimit(TCL* tcl, int limit);
-
-/**
- * Call a function before each command runs, like to print what a script does or step through it.
- *
- * @param tcl the interpreter.
- * @param func the function, or NULL to stop tracing.
- * @param userdata a pointer handed to the function.
- */
-MICROTCL_API void TCL_SetTrace(TCL* tcl, TCL_TraceFunc func, void* userdata);
 
 /**
  * Set how deeply scripts and expressions can nest, beyond which it fails with "too many nested
@@ -693,12 +710,13 @@ MICROTCL_API void TCL_SetDepthLimit(TCL* tcl, int limit);
 MICROTCL_API void TCL_SetStringLimit(TCL* tcl, int limit);
 
 /**
- * Get the pointer given to TCL_SetUserData().
+ * Call a function before each command runs, like to print what a script does or step through it.
  *
  * @param tcl the interpreter.
- * @returns the pointer.
+ * @param func the function, or NULL to stop tracing.
+ * @param userdata a pointer handed to the function.
  */
-MICROTCL_API void* TCL_GetUserData(TCL* tcl);
+MICROTCL_API void TCL_SetTrace(TCL* tcl, TCL_TraceFunc func, void* userdata);
 
 #ifdef __DOXYGEN
 /**
@@ -1336,7 +1354,7 @@ MICROTCL_API TCL_Result TCL_SetResult(TCL* tcl, const char* text) {
     return MicroTCL_SetResultLength(tcl, text, MICROTCL_STRLEN(text));
 }
 
-MICROTCL_API TCL_Result TCL_SetResultf(TCL* tcl, const char* format, ...) {
+MICROTCL_API TCL_Result TCL_SetResultFormat(TCL* tcl, const char* format, ...) {
     va_list args;
     va_start(args, format);
     TCL_Result result = MicroTCL_SetResultV(tcl, format, args);
@@ -2667,7 +2685,7 @@ MICROTCL_API TCL_Result TCL_SetVarBoolean(TCL* tcl, const char* name, int value)
 }
 
 MICROTCL_API TCL_Result TCL_SetResultInt(TCL* tcl, int value) {
-    return TCL_SetResultf(tcl, "%d", value);
+    return TCL_SetResultFormat(tcl, "%d", value);
 }
 
 MICROTCL_API TCL_Result TCL_SetResultBoolean(TCL* tcl, int value) {

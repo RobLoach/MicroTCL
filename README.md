@@ -36,7 +36,7 @@ static TCL_Result Hello(TCL* tcl, int argc, const char* argv[], void* userdata) 
         return TCL_WrongArgs(tcl, "hello name");
     }
     const char* name = argv[1];
-    return TCL_SetResultf(tcl, "Hello, %s!", name);
+    return TCL_SetResultFormat(tcl, "Hello, %s!", name);
 }
 
 int main(void) {
@@ -106,7 +106,7 @@ TCL_Result TCL_CreateCommand(TCL* tcl, const char* name, TCL_CommandFunc func, v
 TCL_Result TCL_CheckArgs(TCL* tcl, int argc, int minimum, int maximum, const char* usage);
 TCL_Result TCL_ParseInt(TCL* tcl, const char* text, int* value);
 TCL_Result TCL_SetResult(TCL* tcl, const char* text);
-TCL_Result TCL_SetResultf(TCL* tcl, const char* format, ...);
+TCL_Result TCL_SetResultFormat(TCL* tcl, const char* format, ...);
 TCL_Result TCL_SetResultInt(TCL* tcl, int value);
 TCL_Result TCL_SetResultFloat(TCL* tcl, float value);
 TCL_Result TCL_SetResultList(TCL* tcl, int count, const char* const* items);
