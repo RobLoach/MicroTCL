@@ -68,7 +68,7 @@ Hello, World!
 | Math | `expr`, with `+ - * / %`, `== != < > <= >=`, `eq`, `ne`, `& \| << >>`, `&& \|\| !` and `?:`, and the functions `abs`, `bool`, `double`, `int`, `max`, `min`, `round`, `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log`, `log10`, `pow`, `floor`, `ceil`, `fmod` and `hypot` |
 | Lists | `list`, `llength`, `lindex`, `lrange`, `lappend`, `lassign`, `lsearch`, `lsort`, `lreverse`, `lrepeat`, `concat`, `join`, `split` |
 | Strings | `string`, with `compare`, `equal`, `first`, `index`, `is`, `length`, `match`, `range`, `repeat`, `tolower`, `toupper` and `trim` |
-| Formatting | `format`, like `sprintf()`, with `%d %i %u %x %X %c %s %f %e %E %g %G`, the `-` and `0` flags, widths and precisions |
+| Formatting | `format`, like `sprintf()`, with `%d %i %u %x %X %c %s %f %e %E %g %G`, the `-` and `0` flags, widths and precisions, and `scan`, like `sscanf()`, with `%c %d %x %s %f`, where `%c` gives a character's code |
 | Input and Output | `puts`, `gets stdin` |
 
 ## API
@@ -170,7 +170,7 @@ To have a smaller compilation, it's possible to use the following:
 #define MICROTCL_NO_LISTS          // No list commands, like lindex, lsort and split
 #define MICROTCL_NO_LIST_EXTRAS    // No lsearch, lsort, lreverse or lrepeat
 #define MICROTCL_NO_UPLEVEL        // No upvar or uplevel
-#define MICROTCL_NO_FORMAT         // No format command
+#define MICROTCL_NO_FORMAT         // No format or scan commands
 #define MICROTCL_NO_EXPR_FUNCTIONS // No expr functions, like abs() and round()
 #define MICROTCL_NO_MATH           // No expr math functions, like sqrt() and sin(), so no math.h or -lm
 #define MICROTCL_NO_SOURCE         // No source command, or TCL_SetReadFile()
@@ -193,7 +193,7 @@ Either way, `source` reads no files unless `TCL_SetReadFile()` is used.
 - The channels are `stdin`, `stdout` and `stderr`, without `open` or `close`
 - `source` has no `-encoding`
 - Arrays are variables named like `name(index)`, without the `array` command
-- `format` has no `%n$` positions, `*` widths, size letters like `%ld`, `+`, space or `#` flags, or `%o %b %p %a`. Its widths and precisions count bytes, and `%c` gives one byte
+- `format` has no `%n$` positions, `*` widths, size letters like `%ld`, `+`, space or `#` flags, or `%o %b %p %a`. Its widths and precisions count bytes, and `%c` gives one byte. `scan` has no widths, `*` or `%n$`, and its `%c` gives a byte's code
 - `switch` matches with `-exact` or `-glob`, without `-regexp` or `-nocase`
 - `lsort` has `-ascii`, `-integer`, `-increasing` and `-decreasing`, and `lsearch` has `-exact` and `-glob`
 - There's no `{*}`, namespaces (apart from `$::name` for a global), `regexp`, or `dict`

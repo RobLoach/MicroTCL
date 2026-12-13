@@ -102,6 +102,7 @@ int main(void) {
     EVAL_ERROR("lassign {a b} x", "invalid command name \"lassign\"");
     EVAL_ERROR("lsort {b a}", "invalid command name \"lsort\"");
     EVAL_ERROR("format %d 1", "invalid command name \"format\"");
+    EVAL_ERROR("scan a %c", "invalid command name \"scan\"");
     EVAL_ERROR("source minimal.tcl", "invalid command name \"source\"");
     tests++;
     failures += TCL_SetReadFile == 0 ? 0 : 1;
