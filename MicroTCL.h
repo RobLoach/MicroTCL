@@ -1544,6 +1544,7 @@ static MicroTCL_Var* MicroTCL_LookupVar(TCL* tcl, const char* name, size_t lengt
     return var;
 }
 
+/* Frees a frame's variables, as its procedure returns or the interpreter closes. */
 static void MicroTCL_FreeVars(TCL* tcl, MicroTCL_Frame* frame) {
     for (size_t i = 0; i < frame->vars.size; i++) {
         while (frame->vars.buckets[i] != NULL) {
@@ -1558,9 +1559,6 @@ static void MicroTCL_FreeVars(TCL* tcl, MicroTCL_Frame* frame) {
         }
     }
     MICROTCL_FREE(frame->vars.buckets);
-    frame->vars.buckets = NULL;
-    frame->vars.size = 0;
-    frame->vars.count = 0;
 }
 
 MICROTCL_API const char* TCL_GetVar(TCL* tcl, const char* name) {
