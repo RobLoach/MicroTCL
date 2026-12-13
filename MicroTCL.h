@@ -5044,7 +5044,6 @@ typedef struct MicroTCL_FormatSpec {
     int alternate;
     int width;
     int precision; /* -1 when there isn't one. */
-    char size; /* 'h' for 16 bits, or 0 for an int. */
 } MicroTCL_FormatSpec;
 
 static int MicroTCL_StringAppendRepeat(MicroTCL_String* string, char c, size_t count) {
@@ -5086,44 +5085,20 @@ static int MicroTCL_FormatField(MicroTCL_String* out, const MicroTCL_FormatSpec*
         (!spec->left || MicroTCL_StringAppendRepeat(out, pad, padding));
 }
 
-/* Formats a whole number, which wraps to 16 bits with h, like Tcl. */
+/* Formats a whole number, in decimal, or in hex for x and X. */
 static int MicroTCL_FormatInt(MicroTCL_String* out, const MicroTCL_FormatSpec* spec, char conversion, int value) {
     int isSigned = conversion == 'd' || conversion == 'i';
-    unsigned int magnitude = (unsigned int)value;
-    int negative = 0;
-    if (spec->size == 'h') {
-        magnitude &= 0xFFFFU;
-        if (isSigned && (magnitude & 0x8000U) != 0) {
-            negative = 1;
-            magnitude = 0xFFFFU - magnitude + 1U;
-        }
-    }
-    else if (isSigned && value < 0) {
-        negative = 1;
-        magnitude = 0U - magnitude;
-    }
-
+    int negative = isSigned && value < 0;
+    unsigned int magnitude = negative ? 0U - (unsigned int)value : (unsigned int)value;
     unsigned int base = 10;
     const char* prefix = negative ? "-" : (isSigned && spec->plus) ? "+" : (isSigned && spec->space) ? " " : "";
-    if (conversion == 'o') {
-        base = 8;
-        prefix = (spec->alternate && magnitude != 0) ? "0o" : "";
-    }
-    else if (conversion == 'x' || conversion == 'X') {
+    if (conversion == 'x' || conversion == 'X') {
         base = 16;
-        prefix = (spec->alternate && magnitude != 0) ? ((conversion == 'X') ? "0X" : "0x") : "";
-    }
-    else if (conversion == 'p') {
-        base = 16;
-        prefix = "0x";
-    }
-    else if (conversion == 'b') {
-        base = 2;
-        prefix = (spec->alternate && magnitude != 0) ? "0b" : "";
+        prefix = (spec->alternate && magnitude != 0) ? "0x" : "";
     }
 
     const char* set = (conversion == 'X') ? "0123456789ABCDEF" : "0123456789abcdef";
-    char digits[64];
+    char digits[16];
     size_t length = 0;
     do {
         digits[sizeof(digits) - ++length] = set[magnitude % base];
@@ -5182,7 +5157,6 @@ static TCL_Result MicroTCL_CmdFormat(TCL* tcl, int argc, const char* argv[], voi
     MicroTCL_String out = MicroTCL_StringNew(tcl);
     TCL_Result result = TCL_OK;
     int next = 2;
-    int positional = -1; /* Whether conversions use %n$, which can't be mixed with plain ones. */
     const char* p = argv[1];
     while (*p != '\0' && result == TCL_OK) {
         if (*p != '%' || p[1] == '%') {
@@ -5199,32 +5173,7 @@ static TCL_Result MicroTCL_CmdFormat(TCL* tcl, int argc, const char* argv[], voi
         }
         p++;
 
-        // An XPG position, like %2$s.
-        const char* digits = p;
-        int number = 0;
-        if (!MicroTCL_FormatNumber(&p, &number)) {
-            result = TCL_Error(tcl, "field width or precision too large");
-            break;
-        }
-        int isPosition = p != digits && *p == '$';
-        if (positional == (isPosition ? 0 : 1)) {
-            result = TCL_Error(tcl, "cannot mix \"%%\" and \"%%n$\" conversion specifiers");
-            break;
-        }
-        positional = isPosition;
-        if (isPosition) {
-            if (number < 1 || number > argc - 2) {
-                result = TCL_Error(tcl, "\"%%n$\" argument index out of range");
-                break;
-            }
-            next = number + 1;
-            p++;
-        }
-        else {
-            p = digits;
-        }
-
-        MicroTCL_FormatSpec spec = {0, 0, 0, 0, 0, 0, -1, 0};
+        MicroTCL_FormatSpec spec = {0, 0, 0, 0, 0, 0, -1};
         for (;; p++) {
             if (*p == '-') {
                 spec.left = 1;
@@ -5246,55 +5195,14 @@ static TCL_Result MicroTCL_CmdFormat(TCL* tcl, int argc, const char* argv[], voi
             }
         }
 
-        int star = 0;
-        int ok = 1;
-        if (*p == '*') {
-            p++;
-            if (next >= argc) {
-                result = TCL_Error(tcl, "not enough arguments for all format specifiers");
-                break;
-            }
-            if (TCL_ParseInt(tcl, argv[next++], &star) != TCL_OK) {
-                result = TCL_ERROR;
-                break;
-            }
-            ok = star != INT_MIN;
-            spec.left |= star < 0;
-            spec.width = ok ? ((star < 0) ? -star : star) : 0;
-        }
-        else {
-            ok = MicroTCL_FormatNumber(&p, &spec.width);
-        }
+        int ok = MicroTCL_FormatNumber(&p, &spec.width);
         if (ok && *p == '.') {
             p++;
-            if (*p == '*') {
-                p++;
-                if (next >= argc) {
-                    result = TCL_Error(tcl, "not enough arguments for all format specifiers");
-                    break;
-                }
-                if (TCL_ParseInt(tcl, argv[next++], &star) != TCL_OK) {
-                    result = TCL_ERROR;
-                    break;
-                }
-                spec.precision = (star < 0) ? 0 : star;
-            }
-            else {
-                ok = MicroTCL_FormatNumber(&p, &spec.precision);
-            }
+            ok = MicroTCL_FormatNumber(&p, &spec.precision);
         }
         if (!ok) {
             result = TCL_Error(tcl, "field width or precision too large");
             break;
-        }
-
-        if (*p == 'h') {
-            spec.size = 'h';
-            p++;
-        }
-        else if (*p == 'l' || *p == 'L' || *p == 'q' || *p == 'j' || *p == 'z' || *p == 't') {
-            // Accepted for Tcl's sake, though numbers are always ints.
-            p += (p[0] == 'l' && p[1] == 'l') ? 2 : 1;
         }
 
         if (next >= argc) {
@@ -5311,11 +5219,8 @@ static TCL_Result MicroTCL_CmdFormat(TCL* tcl, int argc, const char* argv[], voi
             case 'd':
             case 'i':
             case 'u':
-            case 'o':
             case 'x':
             case 'X':
-            case 'b':
-            case 'p':
                 if (TCL_ParseInt(tcl, arg, &value) != TCL_OK) {
                     result = TCL_ERROR;
                     break;
@@ -5358,9 +5263,7 @@ static TCL_Result MicroTCL_CmdFormat(TCL* tcl, int argc, const char* argv[], voi
             case 'e':
             case 'E':
             case 'g':
-            case 'G':
-            case 'a':
-            case 'A': {
+            case 'G': {
                 float real = 0.0f;
                 if (TCL_ParseFloat(tcl, arg, &real) != TCL_OK) {
                     result = TCL_ERROR;
@@ -5506,33 +5409,21 @@ static TCL_Result MicroTCL_CmdLindex(TCL* tcl, int argc, const char* argv[], voi
 }
 
 #ifndef MICROTCL_NO_LIST_EXTRAS
-/* lsearch ?-option ...? list pattern: The index of the first element matching, or -1. */
+/* lsearch ?-exact|-glob? list pattern: The index of the first element matching, or -1. */
 static TCL_Result MicroTCL_CmdLsearch(TCL* tcl, int argc, const char* argv[], void* userdata) {
     (void)userdata;
     int exact = 0;
-    int all = 0;
-    int elements = 0;
-    int invert = 0;
     int i = 1;
     for (; i < argc - 2; i++) {
         if (MicroTCL_StrEqual(argv[i], "-exact") || MicroTCL_StrEqual(argv[i], "-glob")) {
             exact = argv[i][1] == 'e';
         }
-        else if (MicroTCL_StrEqual(argv[i], "-all")) {
-            all = 1;
-        }
-        else if (MicroTCL_StrEqual(argv[i], "-inline")) {
-            elements = 1;
-        }
-        else if (MicroTCL_StrEqual(argv[i], "-not")) {
-            invert = 1;
-        }
         else {
-            return TCL_Error(tcl, "bad option \"%s\": must be -all, -exact, -glob, -inline, or -not", argv[i]);
+            return TCL_Error(tcl, "bad option \"%s\": must be -exact or -glob", argv[i]);
         }
     }
     if (argc - i != 2) {
-        return TCL_WrongArgs(tcl, "lsearch ?-option ...? list pattern");
+        return TCL_WrongArgs(tcl, "lsearch ?-exact|-glob? list pattern");
     }
     int count = 0;
     char** items = TCL_SplitList(tcl, argv[i], &count);
@@ -5540,138 +5431,53 @@ static TCL_Result MicroTCL_CmdLsearch(TCL* tcl, int argc, const char* argv[], vo
         return TCL_ERROR;
     }
     const char* pattern = argv[i + 1];
-    MicroTCL_String found = MicroTCL_StringNew(tcl);
-    int ok = 1;
-    int first = -1;
-    for (int j = 0; j < count && ok; j++) {
-        int match = exact ? MicroTCL_StrEqual(items[j], pattern) : MicroTCL_GlobMatch(pattern, items[j], 0);
-        if (match == invert) {
-            continue;
+    int found = -1;
+    for (int j = 0; j < count && found < 0; j++) {
+        if (exact ? MicroTCL_StrEqual(items[j], pattern) : MicroTCL_GlobMatch(pattern, items[j], 0)) {
+            found = j;
         }
-        if (!all) {
-            first = j;
-            break;
-        }
-        // -all gives every index, or with -inline, every element, as a list.
-        char index[16];
-        MicroTCL_Format(index, sizeof(index), "%d", j);
-        ok = MicroTCL_ListAppend(&found, elements ? items[j] : index);
     }
-    TCL_Result result = TCL_OK;
-    if (!ok) {
-        result = MicroTCL_OutOfMemory(tcl);
-    }
-    else if (all) {
-        result = MicroTCL_SetResultLength(tcl, MicroTCL_StringText(&found), found.length);
-    }
-    else if (elements) {
-        result = TCL_SetResult(tcl, (first >= 0) ? items[first] : "");
-    }
-    else {
-        result = TCL_SetResultInt(tcl, first);
-    }
-    MicroTCL_StringFree(&found);
     MICROTCL_FREE(items);
-    return result;
-}
-
-/* How lsort compares, and the numbers it compares, which are parsed once. */
-typedef struct MicroTCL_Sort {
-    char** items;
-    int mode; /* 0 for strings, 1 for -nocase, 2 for -integer, 3 for -real. */
-    int* integers;
-    float* reals;
-} MicroTCL_Sort;
-
-static int MicroTCL_SortCompare(const MicroTCL_Sort* sort, int a, int b) {
-    if (sort->mode == 2) {
-        return (sort->integers[a] > sort->integers[b]) - (sort->integers[a] < sort->integers[b]);
-    }
-    if (sort->mode == 3) {
-        return (sort->reals[a] > sort->reals[b]) - (sort->reals[a] < sort->reals[b]);
-    }
-    const char* x = sort->items[a];
-    const char* y = sort->items[b];
-    if (sort->mode == 1) {
-        while (*x != '\0' && MicroTCL_ToLower(*x) == MicroTCL_ToLower(*y)) {
-            x++;
-            y++;
-        }
-        return (unsigned char)MicroTCL_ToLower(*x) - (unsigned char)MicroTCL_ToLower(*y);
-    }
-    return MicroTCL_StrCompare(x, y);
+    return TCL_SetResultInt(tcl, found);
 }
 
 /* lsort ?-option ...? list: The list sorted, keeping equal elements in their order, like Tcl. */
 static TCL_Result MicroTCL_CmdLsort(TCL* tcl, int argc, const char* argv[], void* userdata) {
     (void)userdata;
-    MicroTCL_Sort sort = {NULL, 0, NULL, NULL};
+    int integer = 0;
     int decreasing = 0;
-    int unique = 0;
     int i = 1;
     for (; i < argc - 1; i++) {
-        if (MicroTCL_StrEqual(argv[i], "-ascii")) {
-            sort.mode = (sort.mode == 1) ? 1 : 0;
+        if (MicroTCL_StrEqual(argv[i], "-ascii") || MicroTCL_StrEqual(argv[i], "-integer")) {
+            integer = argv[i][1] == 'i';
         }
-        else if (MicroTCL_StrEqual(argv[i], "-nocase")) {
-            sort.mode = 1;
-        }
-        else if (MicroTCL_StrEqual(argv[i], "-integer")) {
-            sort.mode = 2;
-        }
-#ifndef MICROTCL_NO_FLOAT
-        else if (MicroTCL_StrEqual(argv[i], "-real")) {
-            sort.mode = 3;
-        }
-#endif
         else if (MicroTCL_StrEqual(argv[i], "-increasing") || MicroTCL_StrEqual(argv[i], "-decreasing")) {
             decreasing = argv[i][1] == 'd';
         }
-        else if (MicroTCL_StrEqual(argv[i], "-unique")) {
-            unique = 1;
-        }
         else {
-#ifndef MICROTCL_NO_FLOAT
-            return TCL_Error(tcl, "bad option \"%s\": must be -ascii, -decreasing, -increasing, -integer, -nocase, -real, or -unique", argv[i]);
-#else
-            return TCL_Error(tcl, "bad option \"%s\": must be -ascii, -decreasing, -increasing, -integer, -nocase, or -unique", argv[i]);
-#endif
+            return TCL_Error(tcl, "bad option \"%s\": must be -ascii, -decreasing, -increasing, or -integer", argv[i]);
         }
     }
     if (argc - i != 1) {
         return TCL_WrongArgs(tcl, "lsort ?-option ...? list");
     }
     int count = 0;
-    sort.items = TCL_SplitList(tcl, argv[i], &count);
-    if (sort.items == NULL) {
+    char** items = TCL_SplitList(tcl, argv[i], &count);
+    if (items == NULL) {
         return TCL_ERROR;
     }
 
     // The order, as indexes, sorted with a merge sort, which keeps equal elements in their order.
+    // With -integer, the numbers are parsed once, after the order.
     size_t size = (size_t)(count > 0 ? count : 1);
-    int* order = (int*)MICROTCL_MALLOC(sizeof(int) * size * 2);
-    if (sort.mode == 2) {
-        sort.integers = (int*)MICROTCL_MALLOC(sizeof(int) * size);
-    }
-#ifndef MICROTCL_NO_FLOAT
-    if (sort.mode == 3) {
-        sort.reals = (float*)MICROTCL_MALLOC(sizeof(float) * size);
-    }
-#endif
-    TCL_Result result = TCL_OK;
-    if (order == NULL || (sort.mode == 2 && sort.integers == NULL) || (sort.mode == 3 && sort.reals == NULL)) {
-        result = MicroTCL_OutOfMemory(tcl);
-    }
+    int* order = (int*)MICROTCL_MALLOC(sizeof(int) * size * (integer ? 3 : 2));
+    int* numbers = (order != NULL) ? order + size * 2 : NULL;
+    TCL_Result result = (order != NULL) ? TCL_OK : MicroTCL_OutOfMemory(tcl);
     for (int j = 0; result == TCL_OK && j < count; j++) {
         order[j] = j;
-        if (sort.mode == 2) {
-            result = TCL_ParseInt(tcl, sort.items[j], &sort.integers[j]);
+        if (integer) {
+            result = TCL_ParseInt(tcl, items[j], &numbers[j]);
         }
-#ifndef MICROTCL_NO_FLOAT
-        else if (sort.mode == 3) {
-            result = TCL_ParseFloat(tcl, sort.items[j], &sort.reals[j]);
-        }
-#endif
     }
     if (result == TCL_OK) {
         int* from = order;
@@ -5683,7 +5489,13 @@ static TCL_Result MicroTCL_CmdLsort(TCL* tcl, int argc, const char* argv[], void
                 int a = left;
                 int b = middle;
                 for (int k = left; k < right; k++) {
-                    int takeA = a < middle && (b >= right || (decreasing ? MicroTCL_SortCompare(&sort, from[a], from[b]) >= 0 : MicroTCL_SortCompare(&sort, from[a], from[b]) <= 0));
+                    int compared = 0;
+                    if (a < middle && b < right) {
+                        int x = from[a];
+                        int y = from[b];
+                        compared = integer ? (numbers[x] > numbers[y]) - (numbers[x] < numbers[y]) : MicroTCL_StrCompare(items[x], items[y]);
+                    }
+                    int takeA = a < middle && (b >= right || (decreasing ? compared >= 0 : compared <= 0));
                     to[k] = takeA ? from[a++] : from[b++];
                 }
             }
@@ -5692,21 +5504,15 @@ static TCL_Result MicroTCL_CmdLsort(TCL* tcl, int argc, const char* argv[], void
             to = swap;
         }
 
-        // With -unique, the last of the equal elements is kept, like Tcl.
         MicroTCL_String list = MicroTCL_StringNew(tcl);
         int ok = 1;
         for (int j = 0; j < count && ok; j++) {
-            if (unique && j + 1 < count && MicroTCL_SortCompare(&sort, from[j], from[j + 1]) == 0) {
-                continue;
-            }
-            ok = MicroTCL_ListAppend(&list, sort.items[from[j]]);
+            ok = MicroTCL_ListAppend(&list, items[from[j]]);
         }
         result = MicroTCL_SetResultString(tcl, &list, ok);
     }
     MICROTCL_FREE(order);
-    MICROTCL_FREE(sort.integers);
-    MICROTCL_FREE(sort.reals);
-    MICROTCL_FREE(sort.items);
+    MICROTCL_FREE(items);
     return result;
 }
 

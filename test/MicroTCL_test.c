@@ -570,19 +570,18 @@ static void test_lists(TCL* tcl) {
     EVAL("lsearch {apple banana cherry} b*", "1");
     EVAL("lsearch -exact {a* b} a*", "0");
     EVAL("lsearch {a b c} z", "-1");
-    EVAL("lsearch -all {a b a c} a", "0 2");
-    EVAL("lsearch -all -inline {a1 b a2} a*", "a1 a2");
-    EVAL("lsearch -all -not -inline {a b a c} a", "b c");
-    EVAL("lsearch -inline {a b} z", "");
-    EVAL_ERROR("lsearch -bogus {a} a", "bad option \"-bogus\": must be -all, -exact, -glob, -inline, or -not");
+    EVAL("lsearch -glob -exact {a* a} a", "1");
+    EVAL_ERROR("lsearch -all {a} a", "bad option \"-all\": must be -exact or -glob");
+    EVAL_ERROR("lsearch {a}", "wrong # args: should be \"lsearch ?-exact|-glob? list pattern\"");
     EVAL("lsort {c a b}", "a b c");
     EVAL("lsort {10 9 100}", "10 100 9");
     EVAL("lsort -integer {10 9 100}", "9 10 100");
     EVAL("lsort -decreasing -integer {5 -3 0x10 2}", "0x10 5 2 -3");
-    EVAL("lsort -real {1.5 1.25 10}", "1.25 1.5 10");
-    EVAL("lsort -unique {b a b c a}", "a b c");
-    EVAL("lsort -integer -unique {01 1 2}", "1 2");
-    EVAL("lsort -nocase {B a b A}", "a A B b");
+    EVAL("lsort -decreasing {b a c}", "c b a");
+    EVAL("lsort -integer {2 02 1 2}", "1 2 02 2");
+    EVAL("lsort -integer -decreasing {2 02 1 2}", "2 02 2 1");
+    EVAL("lsort {}", "");
+    EVAL_ERROR("lsort -unique {b a}", "bad option \"-unique\": must be -ascii, -decreasing, -increasing, or -integer");
     EVAL("lsort {{b c} a}", "a {b c}");
     EVAL_ERROR("lsort -integer {1 x}", "expected integer but got \"x\"");
     EVAL("lreverse {a {b c} d}", "d {b c} a");
@@ -673,13 +672,10 @@ static void test_format(TCL* tcl) {
     EVAL("format %5s \u00e9", "    \u00e9");
     EVAL("format %.2s \u00e9\u00e9\u00e9", "\u00e9\u00e9");
     EVAL("format {%+d % d %05d %.3d %-4d|} 5 5 -42 -5 3", "+5  5 -0042 -005 3   |");
-    EVAL("format {%x %o %b %#x %#o %#b %#x %p} 255 8 5 255 8 5 0 1", "ff 10 101 0xff 0o10 0b101 0 0x1");
-    EVAL("format {%d %u %x %hd %hx} -2147483648 -1 -1 70000 -1", "-2147483648 4294967295 ffffffff 4464 ffff");
-    EVAL("format {%ld %lu %llx} 2147483647 -5 -1", "2147483647 4294967291 ffffffff");
-    EVAL("format {%*d|%*d|%.*s} 4 3 -4 3 2 abcdef", "   3|3   |ab");
+    EVAL("format {%x %#x %#X %#x} 255 255 255 0", "ff 0xff 0xFF 0");
+    EVAL("format {%d %u %x %i} -2147483648 -1 -1 7", "-2147483648 4294967295 ffffffff 7");
     EVAL("format {%c%c%c} 65 233 128512", "A\u00e9\xf0\x9f\x98\x80");
     EVAL("format {%c} -1", "\xef\xbf\xbd");
-    EVAL("format {%2$s-%1$s %1$s} a b", "b-a a");
     EVAL("format 100%%", "100%");
     EVAL("format {%.2f %5.1f %06.2f %e %g %G} 3.14159 2 -1.5 12345.678 0.0001 1e-10", "3.14   2.0 -01.50 1.234568e+04 0.0001 1E-10");
     EVAL("format %s {a b} extra", "a b");
@@ -690,8 +686,10 @@ static void test_format(TCL* tcl) {
     EVAL_ERROR("format %d abc", "expected integer but got \"abc\"");
     EVAL_ERROR("format %d 1.5", "expected integer but got \"1.5\"");
     EVAL_ERROR("format %f abc", "expected floating-point number but got \"abc\"");
-    EVAL_ERROR("format {%1$s %s} a b", "cannot mix \"%\" and \"%n$\" conversion specifiers");
-    EVAL_ERROR("format {%3$s} a b", "\"%n$\" argument index out of range");
+    EVAL_ERROR("format {%2$s} a b", "bad field specifier \"$\"");
+    EVAL_ERROR("format %*d 4 3", "bad field specifier \"*\"");
+    EVAL_ERROR("format %ld 1", "bad field specifier \"l\"");
+    EVAL_ERROR("format %o 8", "bad field specifier \"o\"");
     EVAL_ERROR("format %99999999999d 1", "field width or precision too large");
 }
 
