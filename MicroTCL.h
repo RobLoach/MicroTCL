@@ -3777,19 +3777,36 @@ static int MicroTCL_ExprBinary(MicroTCL_Expr* expr, const char* op, MicroTCL_Val
         MicroTCL_ValueInt(out, (op[0] == 'e') ? equal : !equal);
         return 1;
     }
-    // The remainder, of whole numbers only, with the sign of the divisor, like Tcl.
-    if (op[0] == '%') {
+    // Whole numbers only: the remainder, with the sign of the divisor, like Tcl, and the bits, like
+    // for a colour's channels.
+    if (op[0] == '%' || op[0] == '&' || op[0] == '|' || op[1] == '<' || op[1] == '>') {
         if (!MicroTCL_ExprInteger(expr, a, op, "left operand") || !MicroTCL_ExprInteger(expr, b, op, "right operand")) {
             return 0;
         }
         int x = a->i;
         int y = b->i;
-        if (y == 0) {
-            return MicroTCL_ExprFail(expr, "divide by zero");
+        int result = 0;
+        if (op[0] == '%') {
+            if (y == 0) {
+                return MicroTCL_ExprFail(expr, "divide by zero");
+            }
+            result = (y == -1) ? 0 : x % y;
+            if (result != 0 && ((result < 0) != (y < 0))) {
+                result += y;
+            }
         }
-        int result = (y == -1) ? 0 : x % y;
-        if (result != 0 && ((result < 0) != (y < 0))) {
-            result += y;
+        else if (op[0] == '&' || op[0] == '|') {
+            result = (op[0] == '&') ? (x & y) : (x | y);
+        }
+        else if (y < 0) {
+            return MicroTCL_ExprFail(expr, "negative shift argument");
+        }
+        else if (op[0] == '<') {
+            result = (y >= (int)(sizeof(int) * CHAR_BIT)) ? 0 : (int)((unsigned int)x << y);
+        }
+        else {
+            // Arithmetic, keeping the sign.
+            result = (y >= (int)(sizeof(int) * CHAR_BIT)) ? ((x < 0) ? -1 : 0) : ((x < 0) ? ~(int)((unsigned int)~x >> y) : (int)((unsigned int)x >> y));
         }
         MicroTCL_ValueInt(out, result);
         return 1;
@@ -3889,8 +3906,11 @@ static int MicroTCL_ExprBinary(MicroTCL_Expr* expr, const char* op, MicroTCL_Val
 static const char* const MicroTCL_ExprLevels[][4] = {
     {"*", "/", "%"},
     {"+", "-"},
+    {"<<", ">>"},
     {"<=", ">=", "<", ">"},
     {"==", "!=", "eq", "ne"},
+    {"&"},
+    {"|"},
 };
 
 /*
@@ -3905,9 +3925,14 @@ static int MicroTCL_ExprLevel(MicroTCL_Expr* expr, int level, MicroTCL_Value* ou
     for (;;) {
         const char* op = NULL;
         int opLevel = 0;
+        MicroTCL_ExprSpace(expr);
         for (int l = 0; l <= level && op == NULL; l++) {
             for (int i = 0; i < 4 && MicroTCL_ExprLevels[l][i] != NULL; i++) {
                 const char* candidate = MicroTCL_ExprLevels[l][i];
+                // Don't take & of &&, or | of ||, which are for MicroTCL_ExprLogical().
+                if ((candidate[0] == '&' || candidate[0] == '|') && expr->p[0] == candidate[0] && expr->p[1] == candidate[0]) {
+                    continue;
+                }
                 if (MicroTCL_ExprMatch(expr, candidate)) {
                     op = candidate;
                     opLevel = l;

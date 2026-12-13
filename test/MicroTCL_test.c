@@ -368,6 +368,9 @@ static void test_expr(TCL* tcl) {
     EVAL("expr {0xFF0000FF}", "-16776961");
     EVAL("format 0x%08X [expr {0xFF0000FF}]", "0xFF0000FF");
     EVAL("expr {0xFF0000FF % 256}", "255");
+    EVAL("expr {0xFF0000FF & 0xFF}", "255");
+    EVAL("expr {(0xFF0000FF >> 24) & 0xFF}", "255");
+    EVAL("set c 0xFF0000FF; expr {$c & 0xFF00}", "0");
     EVAL("expr {0x80000000 == -2147483648}", "1");
     EVAL("expr {-0x80000000}", "-2147483648");
     EVAL("expr {-0xFFFFFFFF}", "1");
@@ -389,10 +392,16 @@ static void test_expr(TCL* tcl) {
     EVAL_ERROR("set x 1; incr x 2147483648", "expected integer but got \"2147483648\"");
     EVAL("expr {0x1f + 0b101 + 0o17}", "51");
 
-    // Only the common operators: no **, bitwise operators, shifts, in or ni.
+    // &, |, << and >>, for bits like a colour's channels, at Tcl's precedence, apart from && and ||.
+    EVAL("list [expr {1 << 4 | 1}] [expr {-16 >> 2}] [expr {6 & 3 | 8}] [expr {6|3&1}] [expr {1 << 2 + 1}]", "17 -4 10 7 8");
+    EVAL("list [expr {1 && 2 & 3}] [expr {0 || 4 | 0}] [expr {1&&0||1}] [expr {3 & 1 == 1}] [expr {8 >> 1 > 3}]", "1 1 1 1 1");
+    EVAL("list [expr {1 << 31}] [expr {1 << 32}] [expr {-1 >> 40}] [expr {-2147483648 >> 31}]", "-2147483648 0 -1 -1");
+    EVAL_ERROR("expr {1 << -1}", "negative shift argument");
+    EVAL_ERROR("expr {1.5 & 1}", "cannot use floating-point value \"1.5\" as left operand of \"&\"");
+
+    // Otherwise only the common operators: no **, ^, ~, in or ni.
     EVAL_ERROR("expr {2 ** 3}", "syntax error in expression \"2 ** 3\"");
-    EVAL_ERROR("expr {6 & 3}", "syntax error in expression \"6 & 3\"");
-    EVAL_ERROR("expr {1 << 4}", "syntax error in expression \"1 << 4\"");
+    EVAL_ERROR("expr {6 ^ 3}", "syntax error in expression \"6 ^ 3\"");
     EVAL_ERROR("expr {~0}", "syntax error in expression \"~0\"");
     EVAL_ERROR("expr {\"b\" in {a b}}", "syntax error in expression \"\"b\" in {a b}\"");
     EVAL("expr {!0 + !5}", "1");
@@ -963,7 +972,7 @@ static void test_commands(TCL* tcl) {
     EVAL_ERROR("expr {1?1?1?1?1?1?1?1?1?1?1?1?1?1?1?1?1?1?1?1?1?1?1?1?1:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0}", "too many nested evaluations (infinite loop?)");
     EVAL("set a(x) x; set a($a($a($a(x))))", "x");
     EVAL_ERROR("set y $a($a($a($a($a($a($a($a($a($a($a($a($a($a($a($a($a($a($a($a($a($a($a($a($a(x)))))))))))))))))))))))))", "too many nested evaluations (infinite loop?)");
-    EVAL("expr {1 - 2 - 3 + 4 * 5 / 2 % 7 * 2 < 10 == 1}", "1");
+    EVAL("expr {1 - 2 - 3 + 4 * 5 / 2 % 7 << 1 | 1 & 3}", "-1");
     TCL_SetDepthLimit(tcl, 1);
     EVAL("expr {1 + 2}", "3");
     EVAL_ERROR("expr {(1 + 2)}", "too many nested evaluations (infinite loop?)");

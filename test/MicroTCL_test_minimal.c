@@ -60,7 +60,7 @@ int main(void) {
     // Whole numbers at the edges of an int, with none outside it.
     EVAL("expr {-2147483648 % 2}", "0");
     EVAL("expr {-2147483648 / -1}", "-2147483648");
-    EVAL("expr {0xFF0000FF % 256}", "255");
+    EVAL("expr {0xFF0000FF & 0xFF}", "255");
     EVAL("expr {0xFFFFFFFF}", "-1");
     EVAL_ERROR("expr {2147483648}", "integer value too large to represent");
     EVAL_ERROR("expr {-2147483649}", "integer value too large to represent");
