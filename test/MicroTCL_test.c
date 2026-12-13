@@ -686,6 +686,20 @@ static void test_variables(TCL* tcl) {
     }
     EVAL("llength [info commands {p[0-9]*}]", "0");
     EVAL("unset v4999; list [info exists v4999] [info exists v4998] [set v4999 again]", "0 1 again");
+
+    // Tables shrink as their entries go, rather than keeping the memory of the most they held.
+    CHECK(tcl->global.vars.size >= 2048);
+    EVAL("for {set i 0} {$i < 5000} {incr i} {unset v$i}; info exists v10", "0");
+    CHECK(tcl->global.vars.size <= 256);
+    EVAL("for {set i 0} {$i < 3000} {incr i} {proc q$i {} {}}; llength [info commands {q[0-9]*}]", "3000");
+    CHECK(tcl->commands.size >= 1024);
+    for (int i = 0; i < 3000; i++) {
+        char name[16];
+        snprintf(name, sizeof(name), "q%d", i);
+        CHECK(TCL_DeleteCommand(tcl, name));
+    }
+    CHECK(tcl->commands.size <= 256);
+    EVAL("llength [info commands {q[0-9]*}]", "0");
     EVAL("info exists newvar", "0");
     EVAL("set newvar 1; info exists newvar", "1");
     EVAL("unset newvar; info exists newvar", "0");

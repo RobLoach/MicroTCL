@@ -1470,30 +1470,37 @@ static MicroTCL_Entry** MicroTCL_TableFind(const MicroTCL_Table* table, const ch
     return NULL;
 }
 
+/* Moves a table's entries to a new number of buckets, leaving it as it was if they can't be allocated. */
+static void MicroTCL_TableResize(MicroTCL_Table* table, size_t size) {
+    MicroTCL_Entry** buckets = (MicroTCL_Entry**)MICROTCL_MALLOC(sizeof(MicroTCL_Entry*) * size);
+    if (buckets == NULL) {
+        return;
+    }
+    MicroTCL_Table resized = {buckets, size, table->count};
+    for (size_t i = 0; i < size; i++) {
+        buckets[i] = NULL;
+    }
+    for (size_t i = 0; i < table->size; i++) {
+        while (table->buckets[i] != NULL) {
+            MicroTCL_Entry* moved = table->buckets[i];
+            MicroTCL_Entry** bucket = MicroTCL_TableBucket(&resized, moved->name, MICROTCL_STRLEN(moved->name));
+            table->buckets[i] = moved->next;
+            moved->next = *bucket;
+            *bucket = moved;
+        }
+    }
+    MICROTCL_FREE(table->buckets);
+    *table = resized;
+}
+
 /*
  * Adds an entry that isn't in the table yet. Its buckets are allocated with the first entry, and
  * doubled when there are twice as many entries as buckets. It only fails when the first can't be
  * allocated, as one that can't grow still works, with longer chains.
  */
 static int MicroTCL_TableAdd(MicroTCL_Table* table, MicroTCL_Entry* entry) {
-    size_t size = (table->buckets == NULL) ? 8 : (table->count >= table->size * 2) ? table->size * 2 : 0;
-    MicroTCL_Entry** buckets = (size > 0) ? (MicroTCL_Entry**)MICROTCL_MALLOC(sizeof(MicroTCL_Entry*) * size) : NULL;
-    if (buckets != NULL) {
-        MicroTCL_Table grown = {buckets, size, table->count};
-        for (size_t i = 0; i < size; i++) {
-            buckets[i] = NULL;
-        }
-        for (size_t i = 0; i < table->size; i++) {
-            while (table->buckets[i] != NULL) {
-                MicroTCL_Entry* moved = table->buckets[i];
-                MicroTCL_Entry** bucket = MicroTCL_TableBucket(&grown, moved->name, MICROTCL_STRLEN(moved->name));
-                table->buckets[i] = moved->next;
-                moved->next = *bucket;
-                *bucket = moved;
-            }
-        }
-        MICROTCL_FREE(table->buckets);
-        *table = grown;
+    if (table->buckets == NULL || table->count >= table->size * 2) {
+        MicroTCL_TableResize(table, (table->buckets == NULL) ? 8 : table->size * 2);
     }
     if (table->buckets == NULL) {
         return 0;
@@ -1503,6 +1510,18 @@ static int MicroTCL_TableAdd(MicroTCL_Table* table, MicroTCL_Entry* entry) {
     *bucket = entry;
     table->count++;
     return 1;
+}
+
+/*
+ * Removes the entry at a link from MicroTCL_TableFind(), halving the buckets when fewer than a
+ * quarter are used, so a table that once held many entries doesn't keep their memory.
+ */
+static void MicroTCL_TableRemove(MicroTCL_Table* table, MicroTCL_Entry** link) {
+    *link = (*link)->next;
+    table->count--;
+    if (table->size > 8 && table->count < table->size / 4) {
+        MicroTCL_TableResize(table, table->size / 2);
+    }
 }
 
 /* Variables */
@@ -1656,8 +1675,7 @@ MICROTCL_API int TCL_UnsetVar(TCL* tcl, const char* name) {
     // It's freed, unless it's unset through a link, or `global` or `upvar` link to it, which keeps
     // its place, unset, until nothing does.
     if (target == (MicroTCL_Var*)*slot && target->links == 0) {
-        *slot = target->entry.next;
-        frame->vars.count--;
+        MicroTCL_TableRemove(&frame->vars, slot);
         MicroTCL_FreeVar(tcl, target);
         return existed;
     }
@@ -1721,8 +1739,7 @@ MICROTCL_API int TCL_DeleteCommand(TCL* tcl, const char* name) {
         return 0;
     }
     MicroTCL_Command* command = (MicroTCL_Command*)*link;
-    *link = command->entry.next;
-    tcl->commands.count--;
+    MicroTCL_TableRemove(&tcl->commands, link);
     if (command->deleteFunc != NULL) {
         command->deleteFunc(command->userdata);
     }
@@ -5960,10 +5977,11 @@ MICROTCL_API void TCL_Quit(TCL* tcl) {
     if (tcl == NULL) {
         return;
     }
-    // A command's TCL_DeleteFunc could delete or add others, so each bucket is read again each time.
+    // Deleting shrinks the table, and a command's TCL_DeleteFunc could delete or add others, so the
+    // table is read again each time.
     while (tcl->commands.count > 0) {
         for (size_t i = 0; i < tcl->commands.size; i++) {
-            while (tcl->commands.buckets[i] != NULL) {
+            while (i < tcl->commands.size && tcl->commands.buckets[i] != NULL) {
                 TCL_DeleteCommand(tcl, tcl->commands.buckets[i]->name);
             }
         }
