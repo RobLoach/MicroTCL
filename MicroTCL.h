@@ -69,11 +69,11 @@ extern "C" {
  * `lappend`, `lassign`, `lindex`, `list`, `llength`, `lrange`, `lrepeat`, `lreverse`, `lsearch`,
  * `lsort`, `proc`, `puts`, `return`, `set`, `source`, `split`, `string`, `switch`, `unset`,
  * `uplevel`, `upvar` and `while`. `info` has `commands`, `complete` and `exists`. `string` has
- * `compare`, `equal`, `first`, `index`, `is`, `last`, `length`, `map`, `match`, `range`, `repeat`,
- * `tolower`, `toupper`, `trim`, `trimleft` and `trimright`.
+ * `compare`, `equal`, `first`, `index`, `is`, `length`, `match`, `range`, `tolower`, `toupper`
+ * and `trim`.
  *
- * `expr` has the arithmetic, comparison, bitwise, logical and `?:` operators, `eq`, `ne`,
- * `in`, `ni`, and the functions `abs`, `bool`, `double`, `int`, `max`, `min` and `round`, where
+ * `expr` has the `+ - * / %`, comparison, `&& || !` and `?:` operators, `eq` and `ne`, and
+ * the functions `abs`, `bool`, `double`, `int`, `max`, `min` and `round`, where
  * `double` gives a float, and the math functions `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`,
  * `atan`, `atan2`, `exp`, `log`, `log10`, `pow`, `floor`, `ceil`, `fmod` and `hypot`, of floats.
  *
@@ -191,6 +191,7 @@ typedef void (*TCL_DeleteFunc)(void* userdata);
  */
 typedef void (*TCL_OutputFunc)(TCL* tcl, const char* text, size_t length, void* userdata);
 
+#ifndef MICROTCL_NO_STDIO
 /**
  * Where `gets` reads its input, a line at a time, like fgets().
  *
@@ -203,6 +204,7 @@ typedef void (*TCL_OutputFunc)(TCL* tcl, const char* text, size_t length, void* 
  * @see TCL_SetInput()
  */
 typedef size_t (*TCL_InputFunc)(TCL* tcl, char* buffer, size_t size, void* userdata);
+#endif
 
 #ifndef MICROTCL_NO_SOURCE
 /**
@@ -846,6 +848,7 @@ MICROTCL_API void TCL_SetOutput(TCL* tcl, TCL_OutputFunc func, void* userdata);
  */
 MICROTCL_API void TCL_SetErrorOutput(TCL* tcl, TCL_OutputFunc func, void* userdata);
 
+#ifndef MICROTCL_NO_STDIO
 /**
  * Set where `gets` reads its input. Defaults to MICROTCL_INPUT.
  *
@@ -854,6 +857,7 @@ MICROTCL_API void TCL_SetErrorOutput(TCL* tcl, TCL_OutputFunc func, void* userda
  * @param userdata a pointer handed to the function.
  */
 MICROTCL_API void TCL_SetInput(TCL* tcl, TCL_InputFunc func, void* userdata);
+#endif
 
 #ifndef MICROTCL_NO_SOURCE
 /**
@@ -927,8 +931,8 @@ MICROTCL_API void TCL_SetDepthLimit(TCL* tcl, int limit);
 
 /**
  * Set the most bytes a string can grow to, like a variable or a result, beyond which it fails with
- * "string too long". It stops a script from using up the memory with one string, like with
- * `string repeat`, but not with many of them.
+ * "string too long". It stops a script from using up the memory with one string, like by
+ * appending to it in a loop, but not with many of them.
  *
  * @code
  * TCL_SetStringLimit(tcl, 4096);
@@ -983,9 +987,8 @@ MICROTCL_API void* TCL_GetUserData(TCL* tcl);
  *   or MICROTCL_OUTPUT with MICROTCL_NO_STDIO.
  * - MICROTCL_INPUT(buffer, size): Where `gets` reads by default, which is stdin. Like
  *   TCL_InputFunc, it reads a line, returning how many bytes it read, or 0 at the end.
- * - MICROTCL_NO_STDIO: `puts` discards its output, `gets` has no input and `source` reads no files,
- *   unless MICROTCL_OUTPUT, MICROTCL_INPUT, TCL_SetOutput(), TCL_SetInput() or TCL_SetReadFile()
- *   say otherwise. stdio.h is left out, so MICROTCL_VSNPRINTF needs defining too. Without
+ * - MICROTCL_NO_STDIO: There's no `gets` or TCL_SetInput(), `puts` discards its output and `source`
+ *   reads no files, unless MICROTCL_OUTPUT, TCL_SetOutput() or TCL_SetReadFile() say otherwise. stdio.h is left out, so MICROTCL_VSNPRINTF needs defining too. Without
  *   MICROTCL_NO_STDIO, leaving it out takes defining MICROTCL_VSNPRINTF, MICROTCL_OUTPUT,
  *   MICROTCL_ERROR_OUTPUT and MICROTCL_INPUT, and `source` reads no files unless
  *   TCL_SetReadFile() says otherwise.
@@ -994,8 +997,7 @@ MICROTCL_API void* TCL_GetUserData(TCL* tcl);
  *   TCL_SetDepthLimit() says otherwise. Defaults to 1000.
  * - MICROTCL_MAX_STRING: The most bytes a string can grow to, like a variable or a result, beyond
  *   which it fails with "string too long", unless TCL_SetStringLimit() says otherwise. Defaults to
- *   INT_MAX. Lower it to stop a script from using up the memory with something like
- *   `string repeat`.
+ *   INT_MAX. Lower it to stop a script from using up the memory with one huge string.
  *
  * To make it smaller, these leave parts out:
  *
@@ -1100,13 +1102,9 @@ MICROTCL_API void* TCL_GetUserData(TCL* tcl);
 #define MICROTCL_ERROR_OUTPUT(text, length) fwrite((text), 1, (length), stderr)
 #endif
 #endif
-#ifndef MICROTCL_INPUT
-#ifdef MICROTCL_NO_STDIO
-#define MICROTCL_INPUT(buffer, size) ((void)(buffer), (void)(size), (size_t)0)
-#else
+#if !defined(MICROTCL_INPUT) && !defined(MICROTCL_NO_STDIO)
 #define MICROTCL_INPUT(buffer, size) MicroTCL_ReadStdin((buffer), (size))
 #define MICROTCL_STDIN
-#endif
 #endif
 
 #if !defined(INT_MAX) || !defined(INT_MIN) || !defined(CHAR_BIT)
@@ -1290,8 +1288,10 @@ struct TCL {
     void* outputUserData;
     TCL_OutputFunc errorOutput;
     void* errorOutputUserData;
+#ifndef MICROTCL_NO_STDIO
     TCL_InputFunc input;
     void* inputUserData;
+#endif
 #ifndef MICROTCL_NO_SOURCE
     TCL_ReadFileFunc readFile;
     void* readFileUserData;
@@ -1723,6 +1723,7 @@ static void MicroTCL_DefaultErrorOutput(TCL* tcl, const char* text, size_t lengt
     MICROTCL_ERROR_OUTPUT(text, length);
 }
 
+#ifndef MICROTCL_NO_STDIO
 MICROTCL_API void TCL_SetInput(TCL* tcl, TCL_InputFunc func, void* userdata) {
     if (tcl != NULL) {
         tcl->input = func;
@@ -1745,6 +1746,7 @@ static size_t MicroTCL_DefaultInput(TCL* tcl, char* buffer, size_t size, void* u
     (void)userdata;
     return MICROTCL_INPUT(buffer, size);
 }
+#endif
 
 /* Variables */
 
@@ -3451,14 +3453,6 @@ static int MicroTCL_ExprMatch(MicroTCL_Expr* expr, const char* op) {
     return 1;
 }
 
-/* Peeks for an operator, without consuming it. */
-static int MicroTCL_ExprPeek(MicroTCL_Expr* expr, const char* op) {
-    const char* p = expr->p;
-    int matched = MicroTCL_ExprMatch(expr, op);
-    expr->p = p;
-    return matched;
-}
-
 static int MicroTCL_ExprBoolean(MicroTCL_Expr* expr, const MicroTCL_Value* value, int* result) {
     if (value->type == MICROTCL_VALUE_INT) {
         *result = value->i != 0;
@@ -3907,93 +3901,10 @@ static int MicroTCL_ExprPrimary(MicroTCL_Expr* expr, MicroTCL_Value* out) {
     return MicroTCL_ExprSyntax(expr);
 }
 
-static int MicroTCL_ExprUnary(MicroTCL_Expr* expr, MicroTCL_Value* out);
-
-/* ** is right associative, and unary operators bind tighter than it, so -2**2 is 4, like Tcl. */
-static int MicroTCL_ExprPower(MicroTCL_Expr* expr, MicroTCL_Value* out) {
-    if (!MicroTCL_ExprUnary(expr, out)) {
-        return 0;
-    }
-    if (!MicroTCL_ExprMatch(expr, "**")) {
-        return 1;
-    }
-    MicroTCL_Value exponent;
-    if (!MicroTCL_ExprNest(expr)) {
-        MicroTCL_ValueFree(out);
-        return 0;
-    }
-    int parsed = MicroTCL_ExprPower(expr, &exponent);
-    expr->tcl->depth--;
-    if (!parsed) {
-        MicroTCL_ValueFree(out);
-        return 0;
-    }
-    MicroTCL_Value base = *out;
-    int ok = 1;
-    MicroTCL_ValueInt(out, 0);
-    if (expr->evaluate) {
-        ok = MicroTCL_ExprNumeric(expr, &base, "**", "left operand") && MicroTCL_ExprNumeric(expr, &exponent, "**", "right operand");
-        if (ok && base.type == MICROTCL_VALUE_INT && exponent.type == MICROTCL_VALUE_INT) {
-            int e = exponent.i;
-            if (e < 0) {
-                if (base.i == 0) {
-                    ok = MicroTCL_ExprFail(expr, "exponentiation of zero by negative power");
-                }
-                else {
-                    MicroTCL_ValueInt(out, (base.i == 1) ? 1 : (base.i == -1) ? ((e % 2 == 0) ? 1 : -1) : 0);
-                }
-            }
-            else {
-                unsigned int result = 1;
-                unsigned int b = (unsigned int)base.i;
-                while (e > 0) {
-                    if (e & 1) {
-                        result *= b;
-                    }
-                    b *= b;
-                    e >>= 1;
-                }
-                MicroTCL_ValueInt(out, (int)result);
-            }
-        }
-#ifndef MICROTCL_NO_FLOAT
-        else if (ok) {
-            float e = MicroTCL_ValueToFloat(&exponent);
-            if (!(e >= (float)INT_MIN && e < -(float)INT_MIN) || e != (float)(int)e) {
-                ok = MicroTCL_ExprFail(expr, "MicroTCL only supports whole exponents for \"**\"");
-            }
-            else if (e < 0.0f && MicroTCL_ValueToFloat(&base) == 0.0f) {
-                ok = MicroTCL_ExprFail(expr, "exponentiation of zero by negative power");
-            }
-            else {
-                float b = MicroTCL_ValueToFloat(&base);
-                float result = 1.0f;
-                int whole = (int)e;
-                unsigned int n = (whole < 0) ? 0U - (unsigned int)whole : (unsigned int)whole;
-                if (whole < 0) {
-                    b = 1.0f / b;
-                }
-                while (n > 0) {
-                    if (n & 1) {
-                        result *= b;
-                    }
-                    b *= b;
-                    n >>= 1;
-                }
-                MicroTCL_ValueFloat(out, result);
-            }
-        }
-#endif
-    }
-    MicroTCL_ValueFree(&base);
-    MicroTCL_ValueFree(&exponent);
-    return ok;
-}
-
 static int MicroTCL_ExprUnary(MicroTCL_Expr* expr, MicroTCL_Value* out) {
     MicroTCL_ExprSpace(expr);
     char op = *expr->p;
-    if (op != '-' && op != '+' && op != '!' && op != '~') {
+    if (op != '-' && op != '+' && op != '!') {
         return MicroTCL_ExprPrimary(expr, out);
     }
     expr->p++;
@@ -4025,10 +3936,6 @@ static int MicroTCL_ExprUnary(MicroTCL_Expr* expr, MicroTCL_Value* out) {
             }
             MicroTCL_ValueInt(out, !truth);
         }
-        else if (op == '~') {
-            ok = MicroTCL_ExprInteger(expr, &value, name, "operand");
-            MicroTCL_ValueInt(out, ~value.i);
-        }
         else if ((ok = MicroTCL_ExprNumeric(expr, &value, name, "operand")) != 0) {
             if (value.type == MICROTCL_VALUE_INT) {
                 MicroTCL_ValueInt(out, (op == '-') ? (int)(0U - (unsigned int)value.i) : value.i);
@@ -4059,58 +3966,19 @@ static int MicroTCL_ExprBinary(MicroTCL_Expr* expr, const char* op, MicroTCL_Val
         MicroTCL_ValueInt(out, (op[0] == 'e') ? equal : !equal);
         return 1;
     }
-    if (MicroTCL_StrEqual(op, "in") || MicroTCL_StrEqual(op, "ni")) {
-        int count = 0;
-        char** items = TCL_SplitList(expr->tcl, MicroTCL_ValueString(b, bufferB, sizeof(bufferB)), &count);
-        if (items == NULL) {
-            expr->code = TCL_ERROR;
-            return 0;
-        }
-        const char* needle = MicroTCL_ValueString(a, bufferA, sizeof(bufferA));
-        int found = 0;
-        for (int i = 0; i < count && !found; i++) {
-            found = MicroTCL_StrEqual(items[i], needle);
-        }
-        MICROTCL_FREE(items);
-        MicroTCL_ValueInt(out, (op[0] == 'i') ? found : !found);
-        return 1;
-    }
-
-    // Whole numbers only
-    int integerOnly = MicroTCL_StrEqual(op, "%") || MicroTCL_StrEqual(op, "&") || MicroTCL_StrEqual(op, "|") ||
-        MicroTCL_StrEqual(op, "^") || MicroTCL_StrEqual(op, "<<") || MicroTCL_StrEqual(op, ">>");
-    if (integerOnly) {
+    // The remainder, of whole numbers only, with the sign of the divisor, like Tcl.
+    if (op[0] == '%') {
         if (!MicroTCL_ExprInteger(expr, a, op, "left operand") || !MicroTCL_ExprInteger(expr, b, op, "right operand")) {
             return 0;
         }
         int x = a->i;
         int y = b->i;
-        int result = 0;
-        switch (op[0]) {
-            case '%':
-                if (y == 0) {
-                    return MicroTCL_ExprFail(expr, "divide by zero");
-                }
-                // The remainder has the sign of the divisor, like Tcl.
-                result = (y == -1) ? 0 : x % y;
-                if (result != 0 && ((result < 0) != (y < 0))) {
-                    result += y;
-                }
-                break;
-            case '&': result = x & y; break;
-            case '|': result = x | y; break;
-            case '^': result = x ^ y; break;
-            default:
-                if (y < 0) {
-                    return MicroTCL_ExprFail(expr, "negative shift argument");
-                }
-                if (op[0] == '<') {
-                    result = (y >= (int)(sizeof(int) * CHAR_BIT)) ? 0 : (int)((unsigned int)x << y);
-                }
-                else {
-                    result = (y >= (int)(sizeof(int) * CHAR_BIT)) ? ((x < 0) ? -1 : 0) : ((x < 0) ? ~(int)((unsigned int)~x >> y) : (int)((unsigned int)x >> y));
-                }
-                break;
+        if (y == 0) {
+            return MicroTCL_ExprFail(expr, "divide by zero");
+        }
+        int result = (y == -1) ? 0 : x % y;
+        if (result != 0 && ((result < 0) != (y < 0))) {
+            result += y;
         }
         MicroTCL_ValueInt(out, result);
         return 1;
@@ -4207,15 +4075,11 @@ static int MicroTCL_ExprBinary(MicroTCL_Expr* expr, const char* op, MicroTCL_Val
 }
 
 /* A level of binary operators, from the tightest binding to the loosest. */
-static const char* const MicroTCL_ExprLevels[][6] = {
+static const char* const MicroTCL_ExprLevels[][4] = {
     {"*", "/", "%"},
     {"+", "-"},
-    {"<<", ">>"},
     {"<=", ">=", "<", ">"},
-    {"==", "!=", "eq", "ne", "in", "ni"},
-    {"&"},
-    {"^"},
-    {"|"},
+    {"==", "!=", "eq", "ne"},
 };
 
 /*
@@ -4224,20 +4088,15 @@ static const char* const MicroTCL_ExprLevels[][6] = {
  * A lone operand is read without going through each level, which saves the C stack.
  */
 static int MicroTCL_ExprLevel(MicroTCL_Expr* expr, int level, MicroTCL_Value* out) {
-    if (!MicroTCL_ExprPower(expr, out)) {
+    if (!MicroTCL_ExprUnary(expr, out)) {
         return 0;
     }
     for (;;) {
         const char* op = NULL;
         int opLevel = 0;
         for (int l = 0; l <= level && op == NULL; l++) {
-            for (int i = 0; i < 6 && MicroTCL_ExprLevels[l][i] != NULL; i++) {
+            for (int i = 0; i < 4 && MicroTCL_ExprLevels[l][i] != NULL; i++) {
                 const char* candidate = MicroTCL_ExprLevels[l][i];
-                // Don't take & of &&, or | of ||. ** never follows an operand, and << and >> come before < and >.
-                if ((MicroTCL_StrEqual(candidate, "&") && MicroTCL_ExprPeek(expr, "&&")) ||
-                    (MicroTCL_StrEqual(candidate, "|") && MicroTCL_ExprPeek(expr, "||"))) {
-                    continue;
-                }
                 if (MicroTCL_ExprMatch(expr, candidate)) {
                     op = candidate;
                     opLevel = l;
@@ -5535,6 +5394,7 @@ static TCL_Result MicroTCL_CmdFormat(TCL* tcl, int argc, const char* argv[], voi
 
 #endif
 
+#ifndef MICROTCL_NO_STDIO
 static TCL_Result MicroTCL_CmdGets(TCL* tcl, int argc, const char* argv[], void* userdata) {
     (void)userdata;
     if (argc != 2 && argc != 3) {
@@ -5587,6 +5447,7 @@ static TCL_Result MicroTCL_CmdGets(TCL* tcl, int argc, const char* argv[], void*
     MicroTCL_StringFree(&line);
     return result;
 }
+#endif
 
 #if !defined(MICROTCL_NO_LISTS) || !defined(MICROTCL_NO_STRING)
 /* Whether the character is one of the characters to split at or trim. */
@@ -6096,50 +5957,6 @@ static int MicroTCL_GlobMatch(const char* pattern, const char* text, int nocase)
 #ifndef MICROTCL_NO_STRING
 /* Commands: Strings */
 
-/* string map ?-nocase? charMap string: Replaces each key with its value, trying the keys in order. */
-static TCL_Result MicroTCL_StringMap(TCL* tcl, int argc, const char* argv[]) {
-    if (argc != 4 && argc != 5) {
-        return TCL_WrongArgs(tcl, "string map ?-nocase? charMap string");
-    }
-    int nocase = argc == 5;
-    if (nocase && !MicroTCL_StrEqual(argv[2], "-nocase")) {
-        return TCL_Error(tcl, "bad option \"%s\": must be -nocase", argv[2]);
-    }
-    int count = 0;
-    char** map = TCL_SplitList(tcl, argv[argc - 2], &count);
-    if (map == NULL) {
-        return TCL_ERROR;
-    }
-    if (count % 2 != 0) {
-        MICROTCL_FREE(map);
-        return TCL_Error(tcl, "char map list unbalanced");
-    }
-    const char* text = argv[argc - 1];
-    MicroTCL_String out = MicroTCL_StringNew(tcl);
-    int ok = 1;
-    for (const char* p = text; *p != '\0' && ok;) {
-        int replaced = 0;
-        for (int i = 0; i < count && !replaced; i += 2) {
-            size_t length = MICROTCL_STRLEN(map[i]);
-            size_t j = 0;
-            while (j < length && p[j] != '\0' && (nocase ? MicroTCL_ToLower(p[j]) == MicroTCL_ToLower(map[i][j]) : p[j] == map[i][j])) {
-                j++;
-            }
-            // Empty keys never match.
-            if (length > 0 && j == length) {
-                ok = MicroTCL_StringAppendText(&out, map[i + 1]);
-                p += length;
-                replaced = 1;
-            }
-        }
-        if (!replaced) {
-            ok = MicroTCL_StringAppendChar(&out, *p++);
-        }
-    }
-    MICROTCL_FREE(map);
-    return MicroTCL_SetResultString(tcl, &out, ok);
-}
-
 #ifndef MICROTCL_NO_STRING_IS
 /* Whether a character is in a class of string is, like alpha. Bytes outside ASCII are in none. */
 static int MicroTCL_IsClass(int which, unsigned char c) {
@@ -6269,48 +6086,16 @@ static TCL_Result MicroTCL_StringEqual(TCL* tcl, int argc, const char* argv[], i
     return TCL_SetResultInt(tcl, equal ? order == 0 : order);
 }
 
-/* string first|last needleString haystackString ?index?: Where the needle is, or -1. */
-static TCL_Result MicroTCL_StringFind(TCL* tcl, int argc, const char* argv[], int last) {
-    if (argc != 4 && argc != 5) {
-        return TCL_WrongArgs(tcl, last ? "string last needleString haystackString ?lastIndex?" : "string first needleString haystackString ?startIndex?");
-    }
-    const char* needle = argv[2];
-    const char* haystack = argv[3];
-    // Strings are at most MICROTCL_MAX_STRING bytes, which fits in an int.
-    int needleLength = (int)MICROTCL_STRLEN(needle);
-    int haystackLength = (int)MICROTCL_STRLEN(haystack);
-    // The first looks from the start index on, and the last only at what's up to the last index.
-    int index = last ? haystackLength - 1 : 0;
-    if (argc == 5 && MicroTCL_GetIndex(tcl, argv[4], haystackLength, &index) != TCL_OK) {
-        return TCL_ERROR;
-    }
-    int from = last ? 0 : ((index < 0) ? 0 : index);
-    int to = haystackLength - needleLength;
-    if (last && index < haystackLength - 1) {
-        to = index - needleLength + 1;
-    }
-    int found = -1;
-    for (int i = from; needleLength > 0 && i <= to; i++) {
-        if (MICROTCL_MEMCMP(haystack + i, needle, (size_t)needleLength) == 0) {
-            found = i;
-            if (!last) {
-                break;
-            }
-        }
-    }
-    return TCL_SetResultInt(tcl, found);
-}
-
 static TCL_Result MicroTCL_CmdString(TCL* tcl, int argc, const char* argv[], void* userdata) {
     (void)userdata;
     if (argc < 2) {
         return TCL_WrongArgs(tcl, "string subcommand ?arg ...?");
     }
     enum {
-        COMPARE, EQUAL, FIRST, INDEX, IS, LAST, LENGTH, MAP, MATCH, RANGE, REPEAT, TOLOWER, TOUPPER, TRIM, TRIMLEFT, TRIMRIGHT
+        COMPARE, EQUAL, FIRST, INDEX, IS, LENGTH, MATCH, RANGE, TOLOWER, TOUPPER, TRIM
     };
     static const char* const subcommands[] = {
-        "compare", "equal", "first", "index", "is", "last", "length", "map", "match", "range", "repeat", "tolower", "toupper", "trim", "trimleft", "trimright"
+        "compare", "equal", "first", "index", "is", "length", "match", "range", "tolower", "toupper", "trim"
     };
     int which = MicroTCL_Lookup(argv[1], subcommands, (int)(sizeof(subcommands) / sizeof(subcommands[0])));
 #ifdef MICROTCL_NO_STRING_IS
@@ -6324,15 +6109,28 @@ static TCL_Result MicroTCL_CmdString(TCL* tcl, int argc, const char* argv[], voi
         case COMPARE:
         case EQUAL:
             return MicroTCL_StringEqual(tcl, argc, argv, which == EQUAL);
-        case FIRST:
-        case LAST:
-            return MicroTCL_StringFind(tcl, argc, argv, which == LAST);
+        case FIRST: {
+            // string first needleString haystackString ?startIndex?
+            if (argc != 4 && argc != 5) {
+                return TCL_WrongArgs(tcl, "string first needleString haystackString ?startIndex?");
+            }
+            const char* haystack = argv[3];
+            int haystackLength = (int)MICROTCL_STRLEN(haystack);
+            int start = 0;
+            if (argc == 5 && MicroTCL_GetIndex(tcl, argv[4], haystackLength, &start) != TCL_OK) {
+                return TCL_ERROR;
+            }
+            for (int i = (start < 0) ? 0 : start; length > 0 && i <= haystackLength - length; i++) {
+                if (MICROTCL_MEMCMP(haystack + i, text, (size_t)length) == 0) {
+                    return TCL_SetResultInt(tcl, i);
+                }
+            }
+            return TCL_SetResultInt(tcl, -1);
+        }
 #ifndef MICROTCL_NO_STRING_IS
         case IS:
             return MicroTCL_StringIs(tcl, argc, argv);
 #endif
-        case MAP:
-            return MicroTCL_StringMap(tcl, argc, argv);
         case LENGTH:
             if (argc != 3) {
                 return TCL_WrongArgs(tcl, "string length string");
@@ -6373,19 +6171,17 @@ static TCL_Result MicroTCL_CmdString(TCL* tcl, int argc, const char* argv[], voi
                 tcl->result.data[i] = (which == TOLOWER) ? MicroTCL_ToLower(text[i]) : MicroTCL_ToUpper(text[i]);
             }
             return TCL_OK;
-        case TRIM:
-        case TRIMLEFT:
-        case TRIMRIGHT: {
+        case TRIM: {
             if (argc != 3 && argc != 4) {
-                return TCL_WrongArgs(tcl, (which == TRIM) ? "string trim string ?chars?" : (which == TRIMLEFT) ? "string trimleft string ?chars?" : "string trimright string ?chars?");
+                return TCL_WrongArgs(tcl, "string trim string ?chars?");
             }
             const char* set = (argc == 4) ? argv[3] : " \t\n\r\v\f";
             const char* start = text;
             const char* end = text + length;
-            while (which != TRIMRIGHT && start < end && MicroTCL_InSet(*start, set)) {
+            while (start < end && MicroTCL_InSet(*start, set)) {
                 start++;
             }
-            while (which != TRIMLEFT && end > start && MicroTCL_InSet(end[-1], set)) {
+            while (end > start && MicroTCL_InSet(end[-1], set)) {
                 end--;
             }
             return MicroTCL_SetResultLength(tcl, start, (size_t)(end - start));
@@ -6400,26 +6196,11 @@ static TCL_Result MicroTCL_CmdString(TCL* tcl, int argc, const char* argv[], voi
             }
             return TCL_SetResultInt(tcl, MicroTCL_GlobMatch(argv[argc - 2], argv[argc - 1], argc == 5));
         }
-        case REPEAT: {
-            if (argc != 4) {
-                return TCL_WrongArgs(tcl, "string repeat string count");
-            }
-            int count = 0;
-            if (TCL_ParseInt(tcl, argv[3], &count) != TCL_OK) {
-                return TCL_ERROR;
-            }
-            MicroTCL_String repeated = MicroTCL_StringNew(tcl);
-            int ok = MicroTCL_StringReserve(&repeated, 0);
-            for (int i = 0; i < count && ok; i++) {
-                ok = MicroTCL_StringAppend(&repeated, text, (size_t)length);
-            }
-            return MicroTCL_SetResultString(tcl, &repeated, ok);
-        }
         default:
 #ifndef MICROTCL_NO_STRING_IS
-            return TCL_Error(tcl, "unknown or ambiguous subcommand \"%s\": must be compare, equal, first, index, is, last, length, map, match, range, repeat, tolower, toupper, trim, trimleft, or trimright", argv[1]);
+            return TCL_Error(tcl, "unknown or ambiguous subcommand \"%s\": must be compare, equal, first, index, is, length, match, range, tolower, toupper, or trim", argv[1]);
 #else
-            return TCL_Error(tcl, "unknown or ambiguous subcommand \"%s\": must be compare, equal, first, index, last, length, map, match, range, repeat, tolower, toupper, trim, trimleft, or trimright", argv[1]);
+            return TCL_Error(tcl, "unknown or ambiguous subcommand \"%s\": must be compare, equal, first, index, length, match, range, tolower, toupper, or trim", argv[1]);
 #endif
     }
 }
@@ -6538,7 +6319,9 @@ MICROTCL_API TCL* TCL_Init(void) {
     tcl->depthLimit = MICROTCL_MAX_DEPTH;
     tcl->output = MicroTCL_DefaultOutput;
     tcl->errorOutput = MicroTCL_DefaultErrorOutput;
+#ifndef MICROTCL_NO_STDIO
     tcl->input = MicroTCL_DefaultInput;
+#endif
 #ifdef MICROTCL_SOURCE_STDIO
     tcl->readFile = MicroTCL_DefaultReadFile;
 #endif
@@ -6559,7 +6342,9 @@ MICROTCL_API TCL* TCL_Init(void) {
 #ifndef MICROTCL_NO_FORMAT
         {"format", MicroTCL_CmdFormat, NULL},
 #endif
+#ifndef MICROTCL_NO_STDIO
         {"gets", MicroTCL_CmdGets, NULL},
+#endif
         {"global", MicroTCL_CmdGlobal, NULL},
         {"if", MicroTCL_CmdIf, NULL},
         {"incr", MicroTCL_CmdIncr, NULL},

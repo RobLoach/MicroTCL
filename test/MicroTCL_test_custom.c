@@ -2,7 +2,7 @@
  * MicroTCL_test_custom.c - MicroTCL with every C standard library function it uses replaced.
  *
  * Memory comes from a fixed pool, there's no stdio.h, and with MICROTCL_NO_STDIO, puts is
- * discarded and gets has no input. Its vsnprintf has no float support, like newlib-nano's, so floats
+ * discarded and there's no gets. Its vsnprintf has no float support, like newlib-nano's, so floats
  * are written with MICROTCL_FTOA, and MICROTCL_NO_FORMAT leaves out format's %f, %e and %g. Checks
  * that none of the standard headers are needed. MICROTCL_NO_LIST_EXTRAS, MICROTCL_NO_STRING_IS and
  * MICROTCL_NO_UPLEVEL leave out their commands, while the rest of the list and string commands stay.
@@ -198,8 +198,8 @@ int main(void) {
     int passed = tcl != 0;
     passed = passed && expect(tcl, "proc sq {n} {expr {$n * $n}}; sq 12", "144");
     passed = passed && expect(tcl, "puts {discarded}; set l {}; foreach x {1 2 3} {lappend l [sq $x]}; set l", "1 4 9");
-    passed = passed && expect(tcl, "list [gets stdin line] $line", "-1 {}");
-    passed = passed && expect(tcl, "string length [string repeat ab 3]", "6");
+    passed = passed && expect(tcl, "info commands gets", "");
+    passed = passed && expect(tcl, "string length [string toupper abcdef]", "6");
     passed = passed && expect(tcl, "puts stderr {discarded too}; lindex {a b} 1", "b");
     passed = passed && expect(tcl, "info commands l*", "lrange llength list lindex lassign lappend");
     passed = passed && expect(tcl, "list [info commands upvar] [info commands uplevel] [catch {string is int 5}]", "{} {} 1");

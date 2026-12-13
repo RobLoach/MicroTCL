@@ -45,7 +45,7 @@ puts "Apples at: [lsearch -all $fruits apple]"
 
 set sentence "the quick brown fox"
 puts [string toupper $sentence]
-puts [string map {quick slow brown red} $sentence]
+puts [string range $sentence 4 8]
 foreach word [split $sentence] {
     puts [format "%-6s %2d letters" $word [string length $word]]
 }
@@ -91,7 +91,7 @@ puts "Read $count lines."
     {
         name: 'Maths',
         script: `puts [expr {sqrt(2)}]
-puts [expr {2 ** 10}]
+puts [expr {pow(2, 10)}]
 puts [expr {round(3.7) + int(2.9)}]
 puts [format "%.3f %x %o %e" [expr {atan2(1, 1) * 4}] 255 8 12345.678]
 puts [expr {max(3, 7, 5)}]

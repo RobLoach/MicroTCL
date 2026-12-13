@@ -48,7 +48,7 @@ int main(void) {
     // The core still works.
     EVAL("proc fact {n} {if {$n <= 1} {return 1}; expr {$n * [fact [expr {$n - 1}]]}}; fact 10", "3628800");
     EVAL("set s 0; foreach x {1 2 3} {incr s $x}; set s", "6");
-    EVAL("expr {7 / 2 + -7 % 3 + 2 ** 4 + (1 << 3)}", "29");
+    EVAL("expr {7 / 2 + -7 % 3 + 2 * 8 + (1 + 7)}", "29");
     EVAL("expr {\"abc\" < \"abd\" && 3 == 3}", "1");
     EVAL("catch {error oops} message; set message", "oops");
 
@@ -60,7 +60,7 @@ int main(void) {
     // Whole numbers at the edges of an int, with none outside it.
     EVAL("expr {-2147483648 % 2}", "0");
     EVAL("expr {-2147483648 / -1}", "-2147483648");
-    EVAL("expr {0xFF0000FF & 0xFF}", "255");
+    EVAL("expr {0xFF0000FF % 256}", "255");
     EVAL("expr {0xFFFFFFFF}", "-1");
     EVAL_ERROR("expr {2147483648}", "integer value too large to represent");
     EVAL_ERROR("expr {-2147483649}", "integer value too large to represent");

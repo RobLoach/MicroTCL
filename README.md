@@ -65,9 +65,9 @@ Hello, World!
 | Control Flow | `if`, `switch`, `while`, `for`, `foreach`, `break`, `continue` |
 | Procedures | `proc`, `return`, `upvar`, `uplevel` |
 | Evaluation | `eval`, `catch`, `error`, `source` |
-| Math | `expr`, with Tcl's operators, including `?:`, `eq`, `ne`, `in` and `ni`, and the functions `abs`, `bool`, `double`, `int`, `max`, `min`, `round`, `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log`, `log10`, `pow`, `floor`, `ceil`, `fmod` and `hypot` |
+| Math | `expr`, with `+ - * / %`, `== != < > <= >=`, `eq`, `ne`, `&& \|\| !` and `?:`, and the functions `abs`, `bool`, `double`, `int`, `max`, `min`, `round`, `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log`, `log10`, `pow`, `floor`, `ceil`, `fmod` and `hypot` |
 | Lists | `list`, `llength`, `lindex`, `lrange`, `lappend`, `lassign`, `lsearch`, `lsort`, `lreverse`, `lrepeat`, `concat`, `join`, `split` |
-| Strings | `string`, with `compare`, `equal`, `first`, `index`, `is`, `last`, `length`, `map`, `match`, `range`, `repeat`, `tolower`, `toupper`, `trim`, `trimleft` and `trimright` |
+| Strings | `string`, with `compare`, `equal`, `first`, `index`, `is`, `length`, `match`, `range`, `tolower`, `toupper` and `trim` |
 | Formatting | `format`, like `sprintf()`, with flags, widths, precisions and `%n$` positions |
 | Input and Output | `puts`, `gets stdin` |
 
@@ -180,7 +180,7 @@ To have a smaller compilation, it's possible to use the following:
 
 To leave out `stdio.h`, define either:
 
-- `MICROTCL_VSNPRINTF` and `MICROTCL_NO_STDIO`: `puts` is discarded and `gets` has no input, unless `TCL_SetOutput()` or `TCL_SetInput()` are used. `puts stderr` goes where `puts` does
+- `MICROTCL_VSNPRINTF` and `MICROTCL_NO_STDIO`: there's no `gets`, and `puts` is discarded unless `MICROTCL_OUTPUT` or `TCL_SetOutput()` is used. `puts stderr` goes where `puts` does
 - `MICROTCL_VSNPRINTF`, `MICROTCL_OUTPUT`, `MICROTCL_ERROR_OUTPUT` and `MICROTCL_INPUT`: `puts` and `gets` use yours
 
 Either way, `source` reads no files unless `TCL_SetReadFile()` is used.
@@ -197,6 +197,7 @@ Either way, `source` reads no files unless `TCL_SetReadFile()` is used.
 - `format`'s `l` size is accepted, but numbers are always `int`s
 - `switch` matches with `-exact` or `-glob`, without `-regexp` or `-nocase`
 - There's no `{*}`, namespaces (apart from `$::name` for a global), `regexp`, or `dict`
+- `expr` has no `**`, bitwise operators, shifts, `in` or `ni`, though there's `pow()`
 - Expression syntax errors are reported more simply
 
 ## tclsh
