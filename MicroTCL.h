@@ -59,95 +59,40 @@ extern "C" {
  * TCL_Quit(tcl);
  * @endcode
  *
- * The syntax follows [Tcl's rules](https://www.tcl-lang.org/man/tcl8.6/TclCmd/Tcl.htm):
- * commands separated by newlines and semicolons, words separated by whitespace, `{braces}`
- * without substitution, `"quotes"` with substitution, `$variables` and `${variables}`,
- * `$name(index)` elements, `[command substitution]`, backslash sequences, and `#` comments.
- *
- * The built-in commands are `append`, `break`, `catch`, `concat`, `continue`, `error`, `eval`,
- * `expr`, `for`, `foreach`, `format`, `gets stdin`, `global`, `if`, `incr`, `info`, `join`,
- * `lappend`, `lassign`, `lindex`, `list`, `llength`, `lrange`, `lrepeat`, `lreverse`, `lsearch`,
- * `lsort`, `proc`, `puts`, `return`, `set`, `source`, `split`, `string`, `switch`, `unset`,
- * `uplevel`, `upvar` and `while`. `info` has `commands`, `complete` and `exists`. `string` has
- * `compare`, `equal`, `first`, `index`, `is`, `length`, `match`, `range`, `tolower`, `toupper`
- * and `trim`.
- *
- * `expr` has the `+ - * / %`, comparison, `&& || !` and `?:` operators, `eq` and `ne`, and
- * the functions `abs`, `bool`, `double`, `int`, `max`, `min` and `round`, where
- * `double` gives a float, and the math functions `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`,
- * `atan`, `atan2`, `exp`, `log`, `log10`, `pow`, `floor`, `ceil`, `fmod` and `hypot`, of floats.
- *
- * `format` is like sprintf(), with flags, widths, precisions and `%n$` positions.
- *
- * It differs from Tcl in that:
- * - Whole numbers are ints, and wrap around rather than growing. Other numbers are floats.
- * - Strings are bytes, so `string length` counts bytes rather than characters, and `string is`
- *   classes, like `alpha`, are ASCII. `string is` has `-strict`, but not `-failindex`.
- * - Arrays are variables named like `name(index)`, without the `array` command.
- * - `**` only takes whole exponents, though `pow()` takes any.
- * - `format`'s `l` size is accepted, but numbers are always ints.
- * - `switch` matches with `-exact` or `-glob`, without `-regexp` or `-nocase`.
- * - There's no `{*}`, namespaces, `regexp`, or `dict`.
- * - Expression syntax errors are reported more simply.
+ * See the README for the built-in commands and how they differ from Tcl.
  */
 
-/**
- * The major version of MicroTCL.
- *
- * @see MICROTCL_VERSION
- */
+/** The major version of MicroTCL. */
 #define MICROTCL_MAJOR_VERSION 0
 
-/**
- * The minor version of MicroTCL.
- *
- * @see MICROTCL_VERSION
- */
+/** The minor version of MicroTCL. */
 #define MICROTCL_MINOR_VERSION 3
 
-/**
- * The micro/patch version of MicroTCL.
- *
- * @see MICROTCL_VERSION
- */
+/** The micro/patch version of MicroTCL. */
 #define MICROTCL_MICRO_VERSION 0
 
-/**
- * Combines a major, minor and micro version into a single integer.
- */
+/** Combines a major, minor and micro version into a single integer. */
 #define MICROTCL_VERSIONNUM(X, Y, Z) ((X) * 1000000 + (Y) * 1000 + (Z))
 
-/**
- * The version of MicroTCL, as an integer.
- */
+/** The version of MicroTCL, as an integer. */
 #define MICROTCL_VERSION MICROTCL_VERSIONNUM(MICROTCL_MAJOR_VERSION, MICROTCL_MINOR_VERSION, MICROTCL_MICRO_VERSION)
 
-/**
- * Checks if MicroTCL is at least the given version.
- */
+/** Checks if MicroTCL is at least the given version. */
 #define MICROTCL_VERSION_ATLEAST(X, Y, Z) (MICROTCL_VERSION >= MICROTCL_VERSIONNUM(X, Y, Z))
 
 #ifndef MICROTCL_API
-/**
- * How the public functions are declared. Define as `static` to keep them in one file.
- */
+/** How the public functions are declared. Define as `static` to keep them in one file. */
 #define MICROTCL_API
 #endif
 
 /**
- * An interpreter, which holds the commands, variables and result of evaluating scripts.
+ * An interpreter, with its commands, variables and result.
  *
- * Use each interpreter from only one thread at a time. Separate interpreters share nothing, so
- * they can run on separate threads.
- *
- * @see TCL_Init()
- * @see TCL_Quit()
+ * Use each one from only one thread at a time. Separate interpreters share nothing.
  */
 typedef struct TCL TCL;
 
-/**
- * The result of evaluating a script or running a command, in the same order as Tcl's.
- */
+/** The result of evaluating a script or running a command, in the same order as Tcl's. */
 typedef enum TCL_Result {
     TCL_OK = 0,       /**< Succeeded. The result is the value. */
     TCL_ERROR = 1,    /**< Failed. The result is the error message. */
@@ -160,95 +105,74 @@ typedef enum TCL_Result {
 /**
  * A command that scripts can call.
  *
- * It can call TCL_Eval() on the same interpreter, and delete or replace any command, even itself
- * or a running procedure. Deleting or replacing itself calls its TCL_DeleteFunc right away, so
- * don't use its userdata after that.
+ * It can call TCL_Eval(), and delete or replace any command, even itself. Deleting or replacing
+ * itself calls its TCL_DeleteFunc right away, so don't use its userdata after that.
  *
- * @param tcl the interpreter running the command.
- * @param argc how many words the command was called with, including its name.
- * @param argv the words, with argv[0] being the command's name, which are only valid during the call.
+ * @param tcl the interpreter.
+ * @param argc how many words there are, including the name.
+ * @param argv the words, with argv[0] the name. Only valid during the call.
  * @param userdata the pointer given to TCL_CreateCommand().
- * @returns TCL_OK with TCL_SetResult() for a value, or TCL_Error() for an error.
- * @see TCL_CreateCommand()
+ * @returns TCL_OK with TCL_SetResult(), or TCL_Error().
  */
 typedef TCL_Result (*TCL_CommandFunc)(TCL* tcl, int argc, const char* argv[], void* userdata);
 
 /**
- * Called when a command is deleted or replaced, or when the interpreter is closed, to free its userdata.
+ * Frees a command's userdata when it's deleted or replaced, or the interpreter is closed.
  *
  * @param userdata the pointer given to TCL_CreateCommand().
  */
 typedef void (*TCL_DeleteFunc)(void* userdata);
 
 /**
- * Where `puts` writes its output, or `puts stderr` its errors.
+ * Where `puts` or `puts stderr` writes.
  *
- * @param tcl the interpreter running `puts`.
- * @param text the text to output, which isn't NUL-terminated.
+ * @param tcl the interpreter.
+ * @param text the text, which isn't NUL-terminated.
  * @param length how many bytes of text there are.
  * @param userdata the pointer given to TCL_SetOutput().
- * @see TCL_SetOutput()
  */
 typedef void (*TCL_OutputFunc)(TCL* tcl, const char* text, size_t length, void* userdata);
 
 #ifndef MICROTCL_NO_STDIO
 /**
- * Where `gets` reads its input, a line at a time, like fgets().
+ * Where `gets` reads, a line at a time, like fgets().
  *
- * @param tcl the interpreter running `gets`.
- * @param buffer where to read to, which doesn't need to be NUL-terminated.
+ * @param tcl the interpreter.
+ * @param buffer where to read to. It needn't be NUL-terminated.
  * @param size the most bytes to read.
  * @param userdata the pointer given to TCL_SetInput().
- * @returns how many bytes were read, ending with a newline when the line fits, or 0 at the end
- *          of the input. Longer lines are read with more calls.
- * @see TCL_SetInput()
+ * @returns how many bytes were read, ending with a newline when the line fits, or 0 at the end.
+ *          Longer lines take more calls.
  */
 typedef size_t (*TCL_InputFunc)(TCL* tcl, char* buffer, size_t size, void* userdata);
 #endif
 
 #ifndef MICROTCL_NO_SOURCE
 /**
- * Reads a file for `source`, like from a virtual file system, an archive, or memory.
+ * Reads a file for `source`, like from a virtual file system or memory.
  *
- * @code
- * static TCL_Result ReadFile(TCL* tcl, const char* path, void* userdata) {
- *     const char* text = my_find_file(path);
- *     if (text == NULL) {
- *         return TCL_Error(tcl, "couldn't read file \"%s\": no such file or directory", path);
- *     }
- *     return TCL_SetResult(tcl, text);
- * }
- * @endcode
- *
- * @param tcl the interpreter running `source`.
+ * @param tcl the interpreter.
  * @param path the file's path, as the script gave it.
  * @param userdata the pointer given to TCL_SetReadFile().
- * @returns TCL_OK with the file's contents as the result, set with TCL_SetResult(), or TCL_Error()
- *          when it can't be read.
- * @see TCL_SetReadFile()
+ * @returns TCL_OK with the contents set by TCL_SetResult(), or TCL_Error().
  */
 typedef TCL_Result (*TCL_ReadFileFunc)(TCL* tcl, const char* path, void* userdata);
 #endif
 
 /**
- * Called before each command runs, like to print what a script is doing, or to step through it.
+ * Called before each command runs.
  *
- * @param tcl the interpreter running the command.
- * @param name the name of the script, given to TCL_EvalNamed(), or NULL.
- * @param line the line of the command within that script, starting at 1, like TCL_GetErrorLine()
- *        gives, even within a loop's body or a procedure. Where it can't be known, like in a
- *        script put together by substitutions, it's the line of the command it's within.
- * @param argc how many words the command has, including its name.
- * @param argv the words, which are only valid during the call.
+ * @param tcl the interpreter.
+ * @param name the script's name, from TCL_EvalNamed(), or NULL.
+ * @param line the command's line in that script, starting at 1, like TCL_GetErrorLine().
+ * @param argc how many words there are, including the name.
+ * @param argv the words. Only valid during the call.
  * @param userdata the pointer given to TCL_SetTrace().
  * @returns TCL_OK to run the command, or another result to return instead, like TCL_Stop().
- * @see TCL_SetTrace()
  */
 typedef TCL_Result (*TCL_TraceFunc)(TCL* tcl, const char* name, int line, int argc, const char* argv[], void* userdata);
 
-/**
- * A command for TCL_CreateCommands().
- */
+/** A command for TCL_CreateCommands(). */
 typedef struct TCL_CommandDef {
     const char* name; /**< The command's name. */
     TCL_CommandFunc func; /**< The function that runs it. */
@@ -258,42 +182,36 @@ typedef struct TCL_CommandDef {
 /**
  * Get the version of MicroTCL that is linked against.
  *
- * @returns the version number, as MICROTCL_VERSIONNUM(major, minor, micro).
+ * @returns the version, as MICROTCL_VERSIONNUM(major, minor, micro).
  */
 MICROTCL_API int TCL_GetVersion(void);
 
 /**
  * Create an interpreter, with the built-in commands.
  *
- * @returns a new interpreter, or NULL if out of memory. Close it with TCL_Quit().
- * @see TCL_Quit()
+ * @returns the interpreter, to close with TCL_Quit(), or NULL if out of memory.
  */
 MICROTCL_API TCL* TCL_Init(void);
 
 /**
- * Close an interpreter, freeing its commands and variables.
+ * Close an interpreter, freeing its commands and variables. Don't call it from within a command.
  *
- * Don't call it from within a command, as the interpreter is still running.
- *
- * @param tcl the interpreter to close. NULL is ignored.
- * @see TCL_Init()
+ * @param tcl the interpreter. NULL is ignored.
  */
 MICROTCL_API void TCL_Quit(TCL* tcl);
 
 /**
  * Evaluate a script.
  *
- * @param tcl the interpreter to evaluate the script in.
- * @param script the script, as a NUL-terminated string.
- * @returns TCL_OK with the result of the last command, or TCL_ERROR with the error message.
- *          Get either with TCL_GetResult().
- * @see TCL_GetResult()
- * @see TCL_GetErrorLine()
+ * @param tcl the interpreter.
+ * @param script the script, NUL-terminated.
+ * @returns TCL_OK with the last command's result, or TCL_ERROR with the message, from
+ *          TCL_GetResult().
  */
 MICROTCL_API TCL_Result TCL_Eval(TCL* tcl, const char* script);
 
 /**
- * Evaluate a script with a name, like its file name, which errors within it can be found by.
+ * Evaluate a script with a name, like its file name, for errors to report.
  *
  * @code
  * if (TCL_EvalNamed(tcl, text, "steps.tcl") != TCL_OK) {
@@ -301,48 +219,30 @@ MICROTCL_API TCL_Result TCL_Eval(TCL* tcl, const char* script);
  * }
  * @endcode
  *
- * @param tcl the interpreter to evaluate the script in.
- * @param script the script, as a NUL-terminated string.
- * @param name the name, which is copied when there's an error, or NULL for none.
+ * @param tcl the interpreter.
+ * @param script the script, NUL-terminated.
+ * @param name the name, copied on error, or NULL for none.
  * @returns the same as TCL_Eval().
- * @see TCL_GetErrorName()
  */
 MICROTCL_API TCL_Result TCL_EvalNamed(TCL* tcl, const char* script, const char* name);
 
 /**
- * Call a command, a built-in one, one from TCL_CreateCommand() or a procedure, with its words
- * already split, so they aren't quoted and parsed again. Like for an application calling a
- * procedure each frame, or for an event.
+ * Call a command or procedure with its words already split, so they aren't parsed again.
  *
- * @code
- * const char* argv[] = {"on_click", "12", "34"};
- * if (TCL_Call(tcl, 3, argv) != TCL_OK) {
- *     printf("%s\n", TCL_GetResult(tcl));
- * }
- * @endcode
+ * It counts towards the command and depth limits, and is traced. An error within a procedure is at
+ * its line. Otherwise its line is 0 and it has no name.
  *
- * It's like TCL_Eval() of a script that calls the command. It counts towards
- * TCL_SetCommandLimit(), starting the count again when it isn't within another evaluation, and
- * TCL_SetDepthLimit(). It's traced by TCL_SetTrace(), with the name and line of the command it's
- * called from, or NULL and 0. An unknown command fails with `invalid command name "name"`.
- *
- * An error within a procedure is at its line, as TCL_GetErrorLine() and TCL_GetErrorName()
- * describe. Otherwise, there's no script for it to be in, so its line is 0, and it has no name.
- *
- * @param tcl the interpreter to call the command in.
- * @param argc how many words there are, including the command's name. With none, nothing is
- *        called, and the result is empty.
- * @param argv the words, with argv[0] being the command's name. They're copied, so they can be
- *        anything, like the result or a variable's value.
- * @returns the same as TCL_Eval().
- * @see TCL_Eval()
+ * @param tcl the interpreter.
+ * @param argc how many words there are, including the name. 0 calls nothing.
+ * @param argv the words, with argv[0] the name. They're copied, so can be the result or a variable.
+ * @returns the same as TCL_Eval(). An unknown command fails with `invalid command name "name"`.
  */
 MICROTCL_API TCL_Result TCL_Call(TCL* tcl, int argc, const char* argv[]);
 
 /**
  * Evaluate an expression, like the `expr` command.
  *
- * @param tcl the interpreter to evaluate the expression in.
+ * @param tcl the interpreter.
  * @param expression the expression, like "$x * 2 + 1".
  * @returns TCL_OK with the value as the result, or TCL_ERROR.
  */
@@ -352,84 +252,43 @@ MICROTCL_API TCL_Result TCL_EvalExpr(TCL* tcl, const char* expression);
  * Get the result of the last evaluation or command, or its error message.
  *
  * @param tcl the interpreter.
- * @returns the result, which stays valid until the result changes, like with TCL_SetResult() or
- *          TCL_Eval().
+ * @returns the result, valid until the result changes, like with TCL_SetResult() or TCL_Eval().
  */
 MICROTCL_API const char* TCL_GetResult(TCL* tcl);
 
 /**
- * Get the line, within the script given to TCL_Eval(), of the command that failed.
+ * Get the line of the innermost command that failed, even within braced bodies and procedures.
  *
- * It's the line of the innermost command that failed, where it's written in the script, even
- * within the {braced} body of a command like `if`, `while` or `catch`, or of a procedure defined
- * in the same script, which is the line in its body plus the line its body starts at. A procedure
- * defined by a script given to TCL_EvalNamed() is at its line in that script, with that name,
- * wherever it's called from.
- *
- * Where it can't be known, it's the line of the command that ran the failing script instead. Like
- * a procedure defined by an earlier TCL_Eval() without a name, which is reported where it was
- * called, or a script put together by substitutions or `eval`, or with a backslash and newline
- * within braces.
- *
- * When a command evaluates another script, like a command that loads and runs a file, and passes
- * on its error, the error keeps its line, and name, from that script. When the command sets an
- * error of its own with TCL_Error(), the error is on the line of the command.
+ * Where it can't be known, like in a script built by substitution or `eval`, it's the line of the
+ * command that ran it. A command's own TCL_Error() is on the command's line.
  *
  * @param tcl the interpreter.
- * @returns the line number, starting at 1, or 0 if there was no error.
- * @see TCL_GetErrorName()
+ * @returns the line, starting at 1, or 0 if there was no error.
  */
 MICROTCL_API int TCL_GetErrorLine(TCL* tcl);
 
 /**
- * Get the name, given to TCL_EvalNamed(), of the script that the error is in.
+ * Get the name, from TCL_EvalNamed(), of the script the error is in.
  *
  * @param tcl the interpreter.
- * @returns the name, or "" when the script had no name, or there was no error, so it can always
- *          be printed.
- * @see TCL_GetErrorLine()
+ * @returns the name, or "" when there's none or no error, so it can always be printed.
  */
 MICROTCL_API const char* TCL_GetErrorName(TCL* tcl);
 
 /**
- * Write the error, with where it is, like "steps.tcl:12: message", into a buffer, like snprintf().
- *
- * - With a name, from TCL_EvalNamed(), it's "name:line: message".
- * - Without one, in a script of more than one line, it's "line 12: message".
- * - Otherwise, like a one line script, or an error without a line, it's only the message.
- *
- * It doesn't change the result, the line or the name, so it can be called again.
- *
- * @code
- * if (TCL_EvalNamed(tcl, text, "steps.tcl") == TCL_ERROR) {
- *     char message[256];
- *     TCL_FormatError(tcl, message, sizeof(message));
- *     printf("%s\n", message);
- * }
- * @endcode
+ * Write the error into a buffer, like snprintf(), as "name:line: message", "line 12: message" for
+ * an unnamed script of more than one line, or only the message. It changes nothing, so can repeat.
  *
  * @param tcl the interpreter, just after an evaluation failed.
- * @param buffer where to write it, NUL-terminated and cut short to fit, or NULL with a size of 0
- *        to only find its length.
+ * @param buffer where to write, NUL-terminated and cut to fit, or NULL with a size of 0.
  * @param size how many bytes the buffer has.
- * @returns the length of the whole of it, not counting the NUL, which is size or more when it was
- *          cut short, or -1 when it can't be formatted.
- * @see TCL_GetErrorLine()
- * @see TCL_GetErrorName()
+ * @returns the full length, not counting the NUL, so size or more when cut, or -1 on failure.
  */
 MICROTCL_API int TCL_FormatError(TCL* tcl, char* buffer, size_t size);
 
 /**
- * Stop the script, from within a command, like for an exit command or a closed window.
- *
- * Nothing in the script can catch it, so TCL_Eval() returns TCL_STOP. Evaluating again works
- * as before.
- *
- * @code
- * static TCL_Result Exit(TCL* tcl, int argc, const char* argv[], void* userdata) {
- *     return TCL_Stop(tcl);
- * }
- * @endcode
+ * Stop the script from within a command, like for an exit command. Nothing in the script can
+ * catch it, and TCL_Eval() returns TCL_STOP. Evaluating again works as before.
  *
  * @param tcl the interpreter.
  * @returns TCL_STOP, for the command to return.
@@ -437,8 +296,7 @@ MICROTCL_API int TCL_FormatError(TCL* tcl, char* buffer, size_t size);
 MICROTCL_API TCL_Result TCL_Stop(TCL* tcl);
 
 /**
- * Whether a script is complete, with its braces, brackets and quotes closed, and not ending with
- * a backslash. Reading a script a line at a time, like in a shell, this says when to run it.
+ * Whether a script has its braces, brackets and quotes closed, and doesn't end with a backslash.
  *
  * @param script the script so far.
  * @returns 1 when it's complete, or 0.
@@ -449,19 +307,13 @@ MICROTCL_API int TCL_IsComplete(const char* script);
  * Set the result of a command.
  *
  * @param tcl the interpreter.
- * @param text the result, which is copied. NULL sets an empty result. It can be the result itself,
- *        or part of it, like TCL_GetResult(tcl) + 1.
+ * @param text the result, which is copied, and can be part of the result itself. NULL is empty.
  * @returns TCL_OK, or TCL_ERROR if out of memory.
  */
 MICROTCL_API TCL_Result TCL_SetResult(TCL* tcl, const char* text);
 
 /**
  * Set the result of a command to a list of the items, quoting each as needed.
- *
- * @code
- * const char* items[] = {"a", "b c"};
- * return TCL_SetResultList(tcl, 2, items); // a {b c}
- * @endcode
  *
  * @param tcl the interpreter.
  * @param count how many items there are.
@@ -474,22 +326,13 @@ MICROTCL_API TCL_Result TCL_SetResultList(TCL* tcl, int count, const char* const
  * Set the result of a command, formatted like printf().
  *
  * @param tcl the interpreter.
- * @param format the printf() style format. The arguments can include the result itself, like
- *        TCL_SetResultf(tcl, "[%s]", TCL_GetResult(tcl)).
+ * @param format the format. The arguments can include the result itself.
  * @returns TCL_OK, or TCL_ERROR if out of memory.
  */
 MICROTCL_API TCL_Result TCL_SetResultf(TCL* tcl, const char* format, ...);
 
 /**
  * Set the result of a command to a whole number.
- *
- * @code
- * int value;
- * if (TCL_ParseInt(tcl, argv[1], &value) != TCL_OK) {
- *     return TCL_ERROR;
- * }
- * return TCL_SetResultInt(tcl, value * 2);
- * @endcode
  *
  * @param tcl the interpreter.
  * @param value the number.
@@ -499,8 +342,7 @@ MICROTCL_API TCL_Result TCL_SetResultInt(TCL* tcl, int value);
 
 #ifndef MICROTCL_NO_FLOAT
 /**
- * Set the result of a command to a float, written the shortest way that reads back as the same
- * float, like "0.1" or "1.0", as Tcl does.
+ * Set the result of a command to a float, written the shortest way that reads back the same.
  *
  * @param tcl the interpreter.
  * @param value the number.
@@ -519,30 +361,16 @@ MICROTCL_API TCL_Result TCL_SetResultFloat(TCL* tcl, float value);
 MICROTCL_API TCL_Result TCL_SetResultBoolean(TCL* tcl, int value);
 
 /**
- * Set an error message, formatted like printf(), to return from a command.
- *
- * @code
- * return TCL_Error(tcl, "expected a color but got \"%s\"", argv[1]);
- * @endcode
- *
- * The error is on the line of the command that returns it, even when the command evaluated a
- * script that failed, as it's an error of its own.
+ * Set an error message, formatted like printf(), on the line of the command that returns it.
  *
  * @param tcl the interpreter.
- * @param format the printf() style format. The arguments can include the result itself, like
- *        TCL_Error(tcl, "failed: %s", TCL_GetResult(tcl)).
+ * @param format the format. The arguments can include the result itself.
  * @returns TCL_ERROR.
  */
 MICROTCL_API TCL_Result TCL_Error(TCL* tcl, const char* format, ...);
 
 /**
- * Set Tcl's error message for a command given the wrong number of arguments.
- *
- * @code
- * if (argc != 2) {
- *     return TCL_WrongArgs(tcl, "hello name"); // wrong # args: should be "hello name"
- * }
- * @endcode
+ * Set Tcl's error for the wrong number of arguments: wrong # args: should be "usage".
  *
  * @param tcl the interpreter.
  * @param usage how to call the command. NULL is the same as "".
@@ -551,49 +379,31 @@ MICROTCL_API TCL_Result TCL_Error(TCL* tcl, const char* format, ...);
 MICROTCL_API TCL_Result TCL_WrongArgs(TCL* tcl, const char* usage);
 
 /**
- * Check how many arguments a command was given, with TCL_WrongArgs() if it's the wrong number.
- *
- * @code
- * if (TCL_CheckArgs(tcl, argc, 1, 2, "greet name ?greeting?") != TCL_OK) {
- *     return TCL_ERROR;
- * }
- * @endcode
+ * Check how many arguments a command was given, calling TCL_WrongArgs() if it's wrong.
  *
  * @param tcl the interpreter.
  * @param argc how many words the command was called with, including its name.
  * @param minimum the fewest arguments, not counting the name.
  * @param maximum the most arguments, or -1 for any number.
- * @param usage how to call the command, for the error.
- * @returns TCL_OK, or TCL_ERROR with "wrong # args: should be ...".
+ * @param usage how to call the command, like "greet name ?greeting?".
+ * @returns TCL_OK, or TCL_ERROR.
  */
 MICROTCL_API TCL_Result TCL_CheckArgs(TCL* tcl, int argc, int minimum, int maximum, const char* usage);
 
 /**
- * Add a command, replacing any command with the same name.
- *
- * @code
- * static TCL_Result Hello(TCL* tcl, int argc, const char* argv[], void* userdata) {
- *     (void)userdata;
- *     if (argc != 2) {
- *         return TCL_WrongArgs(tcl, "hello name");
- *     }
- *     return TCL_SetResultf(tcl, "Hello, %s!", argv[1]);
- * }
- *
- * TCL_CreateCommand(tcl, "hello", Hello, NULL, NULL);
- * @endcode
+ * Add a command, replacing any with the same name.
  *
  * @param tcl the interpreter.
  * @param name the command's name.
- * @param func the function that runs the command.
+ * @param func the function that runs it.
  * @param userdata a pointer handed to the function.
- * @param deleteFunc called with the userdata when the command is deleted or replaced, or NULL.
+ * @param deleteFunc called with the userdata when the command goes away, or NULL.
  * @returns TCL_OK, or TCL_ERROR if out of memory.
  */
 MICROTCL_API TCL_Result TCL_CreateCommand(TCL* tcl, const char* name, TCL_CommandFunc func, void* userdata, TCL_DeleteFunc deleteFunc);
 
 /**
- * Add commands from a table, like a library's.
+ * Add commands from a table.
  *
  * @code
  * static const TCL_CommandDef commands[] = {
@@ -624,8 +434,7 @@ MICROTCL_API int TCL_DeleteCommand(TCL* tcl, const char* name);
  *
  * @param tcl the interpreter.
  * @param name the variable's name, like "x" or "colors(red)".
- * @returns the value, or NULL if the variable doesn't exist. It stays valid until the variable
- *          changes or goes away, like with TCL_SetVar() or TCL_Eval().
+ * @returns the value, valid until the variable changes, or NULL if it doesn't exist.
  */
 MICROTCL_API const char* TCL_GetVar(TCL* tcl, const char* name);
 
@@ -641,10 +450,6 @@ MICROTCL_API TCL_Result TCL_SetVar(TCL* tcl, const char* name, const char* value
 
 /**
  * Set a variable to a whole number, like TCL_SetVar().
- *
- * @code
- * TCL_SetVarInt(tcl, "score", 100);
- * @endcode
  *
  * @param tcl the interpreter.
  * @param name the variable's name.
@@ -668,18 +473,10 @@ MICROTCL_API TCL_Result TCL_SetVarFloat(TCL* tcl, const char* name, float value)
 /**
  * Get a variable as a whole number, like TCL_ParseInt() with TCL_GetVar().
  *
- * @code
- * int score;
- * if (TCL_GetVarInt(tcl, "score", &score) == TCL_OK) {
- *     printf("%d\n", score);
- * }
- * @endcode
- *
  * @param tcl the interpreter.
  * @param name the variable's name.
  * @param value where to put the number.
- * @returns TCL_OK, or TCL_ERROR with "can't read ...: no such variable" or "expected integer but
- *          got ...".
+ * @returns TCL_OK, or TCL_ERROR if it doesn't exist or isn't an integer.
  */
 MICROTCL_API TCL_Result TCL_GetVarInt(TCL* tcl, const char* name, int* value);
 
@@ -690,8 +487,7 @@ MICROTCL_API TCL_Result TCL_GetVarInt(TCL* tcl, const char* name, int* value);
  * @param tcl the interpreter.
  * @param name the variable's name.
  * @param value where to put the number.
- * @returns TCL_OK, or TCL_ERROR with "can't read ...: no such variable" or "expected
- *          floating-point number but got ...".
+ * @returns TCL_OK, or TCL_ERROR if it doesn't exist or isn't a number.
  */
 MICROTCL_API TCL_Result TCL_GetVarFloat(TCL* tcl, const char* name, float* value);
 #endif
@@ -712,8 +508,7 @@ MICROTCL_API TCL_Result TCL_SetVarBoolean(TCL* tcl, const char* name, int value)
  * @param tcl the interpreter.
  * @param name the variable's name.
  * @param value where to put the boolean, as 1 or 0.
- * @returns TCL_OK, or TCL_ERROR with "can't read ...: no such variable" or "expected boolean
- *          value but got ...".
+ * @returns TCL_OK, or TCL_ERROR if it doesn't exist or isn't a boolean.
  */
 MICROTCL_API TCL_Result TCL_GetVarBoolean(TCL* tcl, const char* name, int* value);
 
@@ -727,10 +522,8 @@ MICROTCL_API TCL_Result TCL_GetVarBoolean(TCL* tcl, const char* name, int* value
 MICROTCL_API int TCL_UnsetVar(TCL* tcl, const char* name);
 
 /**
- * Parse a whole number, like "42", "-7" or "0x1f", setting an error on failure. Decimal numbers
- * go from INT_MIN to INT_MAX. Hex, octal and binary ones, with 0x, 0o and 0b, go up to UINT_MAX
- * and are the int with the same bits, as in C, so "0xFF0000FF", a colour, is -16776961, which
- * `format 0x%08X` writes back as 0xFF0000FF.
+ * Parse a whole number, like "42", "-7" or "0x1f". Hex, octal and binary go up to UINT_MAX, as
+ * the int with the same bits.
  *
  * @param tcl the interpreter, for the error message.
  * @param text the text to parse.
@@ -741,7 +534,7 @@ MICROTCL_API TCL_Result TCL_ParseInt(TCL* tcl, const char* text, int* value);
 
 #ifndef MICROTCL_NO_FLOAT
 /**
- * Parse a number into a float, like "1.5" or "2", setting an error on failure.
+ * Parse a number into a float, like "1.5" or "2".
  *
  * @param tcl the interpreter, for the error message.
  * @param text the text to parse.
@@ -752,7 +545,7 @@ MICROTCL_API TCL_Result TCL_ParseFloat(TCL* tcl, const char* text, float* value)
 #endif
 
 /**
- * Parse a boolean, like "1", "0", "true", "no" or "on", setting an error on failure.
+ * Parse a boolean, like "1", "0", "true", "no" or "on".
  *
  * @param tcl the interpreter, for the error message.
  * @param text the text to parse.
@@ -764,16 +557,9 @@ MICROTCL_API TCL_Result TCL_ParseBoolean(TCL* tcl, const char* text, int* value)
 /**
  * Get the result as a whole number, like TCL_ParseInt() with TCL_GetResult().
  *
- * @code
- * int value;
- * if (TCL_EvalExpr(tcl, "6 * 7") == TCL_OK && TCL_GetResultInt(tcl, &value) == TCL_OK) {
- *     printf("%d\n", value); // 42
- * }
- * @endcode
- *
  * @param tcl the interpreter.
  * @param value where to put the number.
- * @returns TCL_OK, or TCL_ERROR with "expected integer but got ...".
+ * @returns TCL_OK, or TCL_ERROR.
  */
 MICROTCL_API TCL_Result TCL_GetResultInt(TCL* tcl, int* value);
 
@@ -783,7 +569,7 @@ MICROTCL_API TCL_Result TCL_GetResultInt(TCL* tcl, int* value);
  *
  * @param tcl the interpreter.
  * @param value where to put the number.
- * @returns TCL_OK, or TCL_ERROR with "expected floating-point number but got ...".
+ * @returns TCL_OK, or TCL_ERROR.
  */
 MICROTCL_API TCL_Result TCL_GetResultFloat(TCL* tcl, float* value);
 #endif
@@ -793,32 +579,25 @@ MICROTCL_API TCL_Result TCL_GetResultFloat(TCL* tcl, float* value);
  *
  * @param tcl the interpreter.
  * @param value where to put the boolean, as 1 or 0.
- * @returns TCL_OK, or TCL_ERROR with "expected boolean value but got ...".
+ * @returns TCL_OK, or TCL_ERROR.
  */
 MICROTCL_API TCL_Result TCL_GetResultBoolean(TCL* tcl, int* value);
 
 /**
  * Split a Tcl list into its elements.
  *
- * @code
- * int count;
- * char** items = TCL_SplitList(tcl, "a {b c} d", &count);
- * // count is 3, and items[1] is "b c".
- * TCL_Free(items);
- * @endcode
- *
  * @param tcl the interpreter, for the error message.
  * @param list the list.
  * @param count where to put how many elements there are.
- * @returns the elements, in a single allocation to free with TCL_Free(), or NULL on error.
+ * @returns the elements, in one allocation to free with TCL_Free(), or NULL on error.
  */
 MICROTCL_API char** TCL_SplitList(TCL* tcl, const char* list, int* count);
 
 /**
- * Join strings into a Tcl list, quoting each element as needed.
+ * Join strings into a Tcl list, quoting each as needed.
  *
  * @param count how many strings there are.
- * @param items the strings, where a NULL string is empty. NULL items gives an empty list.
+ * @param items the strings, where NULL is empty. NULL items gives an empty list.
  * @returns the list, to free with TCL_Free(), or NULL if out of memory.
  */
 MICROTCL_API char* TCL_MergeList(int count, const char* const* items);
@@ -826,34 +605,34 @@ MICROTCL_API char* TCL_MergeList(int count, const char* const* items);
 /**
  * Free memory returned by MicroTCL, like from TCL_SplitList() or TCL_MergeList().
  *
- * @param memory the memory to free. NULL is ignored.
+ * @param memory the memory. NULL is ignored.
  */
 MICROTCL_API void TCL_Free(void* memory);
 
 /**
- * Set where `puts` writes its output. Defaults to MICROTCL_OUTPUT.
+ * Set where `puts` writes. Defaults to MICROTCL_OUTPUT.
  *
  * @param tcl the interpreter.
- * @param func the function to output with, or NULL to discard the output.
+ * @param func the function, or NULL to discard the output.
  * @param userdata a pointer handed to the function.
  */
 MICROTCL_API void TCL_SetOutput(TCL* tcl, TCL_OutputFunc func, void* userdata);
 
 /**
- * Set where `puts stderr` writes its output. Defaults to MICROTCL_ERROR_OUTPUT.
+ * Set where `puts stderr` writes. Defaults to MICROTCL_ERROR_OUTPUT.
  *
  * @param tcl the interpreter.
- * @param func the function to output with, or NULL to discard the output.
+ * @param func the function, or NULL to discard the output.
  * @param userdata a pointer handed to the function.
  */
 MICROTCL_API void TCL_SetErrorOutput(TCL* tcl, TCL_OutputFunc func, void* userdata);
 
 #ifndef MICROTCL_NO_STDIO
 /**
- * Set where `gets` reads its input. Defaults to MICROTCL_INPUT.
+ * Set where `gets` reads. Defaults to MICROTCL_INPUT.
  *
  * @param tcl the interpreter.
- * @param func the function to read with, or NULL for no input, as if it had ended.
+ * @param func the function, or NULL for no input.
  * @param userdata a pointer handed to the function.
  */
 MICROTCL_API void TCL_SetInput(TCL* tcl, TCL_InputFunc func, void* userdata);
@@ -861,14 +640,10 @@ MICROTCL_API void TCL_SetInput(TCL* tcl, TCL_InputFunc func, void* userdata);
 
 #ifndef MICROTCL_NO_SOURCE
 /**
- * Set how `source` reads files. By default, it's with fopen(), relative to the current directory,
- * like Tcl. Without stdio.h, like with MICROTCL_NO_STDIO, it can't read any until this is set.
- *
- * To find files another way, like relative to the script that's running, replace `source` with
- * TCL_CreateCommand() instead.
+ * Set how `source` reads files. Defaults to fopen(), or no files with MICROTCL_NO_STDIO.
  *
  * @param tcl the interpreter.
- * @param func the function to read with, or NULL to read no files.
+ * @param func the function, or NULL to read no files.
  * @param userdata a pointer handed to the function.
  */
 MICROTCL_API void TCL_SetReadFile(TCL* tcl, TCL_ReadFileFunc func, void* userdata);
@@ -883,34 +658,16 @@ MICROTCL_API void TCL_SetReadFile(TCL* tcl, TCL_ReadFileFunc func, void* userdat
 MICROTCL_API void TCL_SetUserData(TCL* tcl, void* userdata);
 
 /**
- * Set the most commands that TCL_Eval() or TCL_EvalExpr() can run, to stop a script that runs
- * for too long, like `while {1} {}`. Each call starts counting again.
- *
- * Each time a script is evaluated counts as one too, like a loop's body, so that an empty loop
- * is stopped. Beyond the limit, it fails with "command count limit exceeded", which `catch`
- * doesn't catch.
- *
- * @code
- * TCL_SetCommandLimit(tcl, 100000);
- * @endcode
+ * Set the most commands each TCL_Eval() or TCL_EvalExpr() can run, counting each script evaluated
+ * too. Beyond it, it fails with "command count limit exceeded", which `catch` can't catch.
  *
  * @param tcl the interpreter.
- * @param limit the most commands, or 0 for no limit, which is the default.
+ * @param limit the most commands, or 0 for no limit, the default.
  */
 MICROTCL_API void TCL_SetCommandLimit(TCL* tcl, int limit);
 
 /**
- * Call a function before each command runs, like to print what a script is doing, or to step
- * through it.
- *
- * @code
- * static TCL_Result Trace(TCL* tcl, const char* name, int line, int argc, const char* argv[], void* userdata) {
- *     printf("%s:%d: %s\n", name ? name : "script", line, argv[0]);
- *     return TCL_OK;
- * }
- *
- * TCL_SetTrace(tcl, Trace, NULL);
- * @endcode
+ * Call a function before each command runs, like to print what a script does or step through it.
  *
  * @param tcl the interpreter.
  * @param func the function, or NULL to stop tracing.
@@ -919,27 +676,19 @@ MICROTCL_API void TCL_SetCommandLimit(TCL* tcl, int limit);
 MICROTCL_API void TCL_SetTrace(TCL* tcl, TCL_TraceFunc func, void* userdata);
 
 /**
- * Set how deeply scripts can nest, like a procedure that calls itself, beyond which it fails with
- * "too many nested evaluations (infinite loop?)". (Parentheses) in expressions, and $name(index)
- * in a variable's index, count too. Each level uses some of the C stack, so a small stack needs a
- * small limit.
+ * Set how deeply scripts and expressions can nest, beyond which it fails with "too many nested
+ * evaluations (infinite loop?)". Each level uses C stack, so a small stack needs a small limit.
  *
  * @param tcl the interpreter.
- * @param limit the most levels, or 0 for the default, which is MICROTCL_MAX_DEPTH.
+ * @param limit the most levels, or 0 for MICROTCL_MAX_DEPTH.
  */
 MICROTCL_API void TCL_SetDepthLimit(TCL* tcl, int limit);
 
 /**
- * Set the most bytes a string can grow to, like a variable or a result, beyond which it fails with
- * "string too long". It stops a script from using up the memory with one string, like by
- * appending to it in a loop, but not with many of them.
- *
- * @code
- * TCL_SetStringLimit(tcl, 4096);
- * @endcode
+ * Set the most bytes one string can grow to, beyond which it fails with "string too long".
  *
  * @param tcl the interpreter.
- * @param limit the most bytes, or 0 for the default, which is MICROTCL_MAX_STRING.
+ * @param limit the most bytes, or 0 for MICROTCL_MAX_STRING.
  */
 MICROTCL_API void TCL_SetStringLimit(TCL* tcl, int limit);
 
@@ -953,76 +702,23 @@ MICROTCL_API void* TCL_GetUserData(TCL* tcl);
 
 #ifdef __DOXYGEN
 /**
- * In exactly one C source file, define @c MICROTCL_IMPLEMENTATION before including `MicroTCL.h`.
- *
- * @code
- * #define MICROTCL_IMPLEMENTATION
- * #include "MicroTCL.h"
- * @endcode
- *
- * Before that, the C standard library functions it uses can be replaced:
- *
- * @code
- * #define MICROTCL_MALLOC(size) my_malloc(size)
- * #define MICROTCL_FREE(pointer) my_free(pointer)
- * #define MICROTCL_IMPLEMENTATION
- * #include "MicroTCL.h"
- * @endcode
+ * Define in exactly one C source file before including `MicroTCL.h`. Before it, these can be set:
  *
  * - MICROTCL_MALLOC, MICROTCL_FREE: Memory, from stdlib.h.
- * - MICROTCL_REALLOC(pointer, size): Growing memory, from stdlib.h, which can grow it in place.
- *   It's used by default only when MICROTCL_MALLOC and MICROTCL_FREE aren't defined. Without it,
- *   memory grows by moving to a new block, which needs both blocks at once.
+ * - MICROTCL_REALLOC: Grows memory in place. Only used by default without the two above.
  * - MICROTCL_MEMCPY, MICROTCL_MEMCMP, MICROTCL_STRLEN: From string.h.
- * - MICROTCL_VSNPRINTF: Formatting, from stdio.h.
- * - MICROTCL_STRTOF: Parsing floating-point numbers, from stdlib.h.
- * - MICROTCL_FTOA(value, buffer, size): Writing a float, which isn't NaN or infinite, as text that
- *   MICROTCL_STRTOF reads back the same, like "0.1" or "1e+20". MicroTCL adds ".0" to whole numbers,
- *   like Tcl. By default, it's written the shortest way that reads back the same, with
- *   MICROTCL_VSNPRINTF's %e, which some small C libraries, like newlib-nano, leave out unless asked.
- *   The `format` command's %f, %e and %g still use MICROTCL_VSNPRINTF, so with MICROTCL_FTOA and
- *   MICROTCL_NO_FORMAT, MICROTCL_VSNPRINTF doesn't need to support floats.
- * - MICROTCL_OUTPUT(text, length): Where `puts` writes by default, which is stdout.
- * - MICROTCL_ERROR_OUTPUT(text, length): Where `puts stderr` writes by default, which is stderr,
- *   or MICROTCL_OUTPUT with MICROTCL_NO_STDIO.
- * - MICROTCL_INPUT(buffer, size): Where `gets` reads by default, which is stdin. Like
- *   TCL_InputFunc, it reads a line, returning how many bytes it read, or 0 at the end.
- * - MICROTCL_NO_STDIO: There's no `gets` or TCL_SetInput(), `puts` discards its output and `source`
- *   reads no files, unless MICROTCL_OUTPUT, TCL_SetOutput() or TCL_SetReadFile() say otherwise. stdio.h is left out, so MICROTCL_VSNPRINTF needs defining too. Without
- *   MICROTCL_NO_STDIO, leaving it out takes defining MICROTCL_VSNPRINTF, MICROTCL_OUTPUT,
- *   MICROTCL_ERROR_OUTPUT and MICROTCL_INPUT, and `source` reads no files unless
- *   TCL_SetReadFile() says otherwise.
- * - INT_MAX, INT_MIN, CHAR_BIT: From limits.h, which is only included when they aren't defined.
- * - MICROTCL_MAX_DEPTH: How deeply scripts can nest, like recursive procedures, unless
- *   TCL_SetDepthLimit() says otherwise. Defaults to 1000.
- * - MICROTCL_MAX_STRING: The most bytes a string can grow to, like a variable or a result, beyond
- *   which it fails with "string too long", unless TCL_SetStringLimit() says otherwise. Defaults to
- *   INT_MAX. Lower it to stop a script from using up the memory with one huge string.
- *
- * To make it smaller, these leave parts out:
- *
- * - MICROTCL_NO_FLOAT: Whole numbers only. `expr` treats 1.5 as a string, and TCL_ParseFloat(),
- *   TCL_SetResultFloat(), TCL_GetResultFloat(), TCL_SetVarFloat(), TCL_GetVarFloat() and
- *   MICROTCL_STRTOF aren't needed.
- * - MICROTCL_NO_STRING: Leave out the `string` command.
- * - MICROTCL_NO_STRING_IS: Leave out `string is`, keeping the rest of `string`.
- * - MICROTCL_NO_LISTS: Leave out the list commands: `concat`, `join`, `lappend`, `lassign`,
- *   `lindex`, `list`, `llength`, `lrange`, `lrepeat`, `lreverse`, `lsearch`, `lsort` and `split`.
- *   TCL_SplitList() and TCL_MergeList() stay.
- * - MICROTCL_NO_LIST_EXTRAS: Leave out `lrepeat`, `lreverse`, `lsearch` and `lsort`, keeping the
- *   other list commands.
- * - MICROTCL_NO_FORMAT: Leave out the `format` command.
- * - MICROTCL_NO_UPLEVEL: Leave out `upvar` and `uplevel`. `global` stays.
- * - MICROTCL_NO_SOURCE: Leave out the `source` command, and TCL_SetReadFile().
- * - MICROTCL_NO_EXPR_FUNCTIONS: Leave out the `expr` functions, like `abs()` and `round()`.
- * - MICROTCL_NO_MATH: Leave out the `expr` math functions, like `sqrt()` and `sin()`, so math.h
- *   and its library aren't needed. They're also left out with MICROTCL_NO_FLOAT.
- * - MICROTCL_SQRTF, MICROTCL_SINF, MICROTCL_COSF, MICROTCL_TANF, MICROTCL_ASINF, MICROTCL_ACOSF,
- *   MICROTCL_ATANF, MICROTCL_ATAN2F, MICROTCL_EXPF, MICROTCL_LOGF, MICROTCL_LOG10F,
- *   MICROTCL_POWF, MICROTCL_FLOORF, MICROTCL_CEILF, MICROTCL_FMODF, MICROTCL_HYPOTF: The math
- *   functions, from math.h, which needs linking with -lm on some systems.
- *
- * @see TCL_Init()
+ * - MICROTCL_VSNPRINTF, MICROTCL_STRTOF: From stdio.h and stdlib.h.
+ * - MICROTCL_FTOA(value, buffer, size): Writes a finite float, for C libraries without %e.
+ * - MICROTCL_OUTPUT, MICROTCL_ERROR_OUTPUT, MICROTCL_INPUT: Default `puts`, `puts stderr`, `gets`.
+ * - MICROTCL_NO_STDIO: Leave out stdio.h, and `gets`, which needs MICROTCL_VSNPRINTF.
+ * - INT_MAX, INT_MIN, CHAR_BIT: limits.h is only included when they aren't defined.
+ * - MICROTCL_MAX_DEPTH, MICROTCL_MAX_STRING: The default limits.
+ * - MICROTCL_NO_FLOAT: Whole numbers only, without the Float functions.
+ * - MICROTCL_NO_STRING, MICROTCL_NO_STRING_IS: Leave out `string`, or only `string is`.
+ * - MICROTCL_NO_LISTS, MICROTCL_NO_LIST_EXTRAS: Leave out list commands, or only the rarer ones.
+ * - MICROTCL_NO_FORMAT, MICROTCL_NO_UPLEVEL, MICROTCL_NO_SOURCE: Leave out those commands.
+ * - MICROTCL_NO_EXPR_FUNCTIONS, MICROTCL_NO_MATH: Leave out `expr` functions, or only math.h's.
+ * - MICROTCL_SQRTF, MICROTCL_SINF, and the like: The math.h functions, which may need -lm.
  */
 #define MICROTCL_IMPLEMENTATION
 #endif /* __DOXYGEN */
@@ -1113,13 +809,9 @@ MICROTCL_API void* TCL_GetUserData(TCL* tcl);
 
 #ifndef MICROTCL_MAX_STRING
 /**
- * The most bytes a string can grow to, like a variable or a result, beyond which it fails as out
- * of memory. Define it before the implementation to change it, which must be at most INT_MAX.
- *
- * This is the default for each interpreter, which TCL_SetStringLimit() changes.
+ * The default most bytes a string can grow to, at most INT_MAX. See TCL_SetStringLimit().
  *
  * @ingroup MicroTCL
- * @see TCL_SetStringLimit()
  */
 #define MICROTCL_MAX_STRING INT_MAX
 #endif
@@ -1184,15 +876,9 @@ MICROTCL_API void* TCL_GetUserData(TCL* tcl);
 
 #ifndef MICROTCL_MAX_DEPTH
 /**
- * How deeply scripts can nest, like a procedure that calls itself, beyond which it fails with
- * "too many nested evaluations (infinite loop?)". (Parentheses) in expressions, and $name(index)
- * in a variable's index, count too. Define it before the implementation to change it. Each level
- * uses some of the C stack, so a small stack needs a small limit.
- *
- * This is the default for each interpreter, which TCL_SetDepthLimit() changes.
+ * The default for how deeply scripts can nest. See TCL_SetDepthLimit().
  *
  * @ingroup MicroTCL
- * @see TCL_SetDepthLimit()
  */
 #define MICROTCL_MAX_DEPTH 1000
 #endif
