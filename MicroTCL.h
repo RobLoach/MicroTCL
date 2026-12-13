@@ -734,7 +734,8 @@ MICROTCL_API void TCL_SetTrace(TCL* tcl, TCL_TraceFunc func, void* userdata);
  * - MICROTCL_NO_FLOAT: Whole numbers only, without the Float functions.
  * - MICROTCL_NO_STRING, MICROTCL_NO_STRING_IS: Leave out `string`, or only `string is`.
  * - MICROTCL_NO_LISTS, MICROTCL_NO_LIST_EXTRAS: Leave out list commands, or only the rarer ones.
- * - MICROTCL_NO_FORMAT, MICROTCL_NO_UPLEVEL, MICROTCL_NO_SOURCE: Leave out those commands.
+ * - MICROTCL_NO_FORMAT, MICROTCL_NO_SCAN, MICROTCL_NO_UPLEVEL, MICROTCL_NO_SOURCE: Leave out
+ *   `format`, `scan`, `upvar` and `uplevel`, or `source`.
  * - MICROTCL_NO_EXPR_FUNCTIONS, MICROTCL_NO_MATH: Leave out `expr` functions, or only math.h's.
  * - MICROTCL_SQRTF, MICROTCL_SINF, and the like: The math.h functions, which may need -lm.
  */
@@ -5105,6 +5106,154 @@ static TCL_Result MicroTCL_CmdFormat(TCL* tcl, int argc, const char* argv[], voi
 
 #endif
 
+#ifndef MICROTCL_NO_SCAN
+/* Commands: scan */
+
+/*
+ * Reads a whole number for scan, in decimal or hex, at most as big as an int. Hex takes the bits
+ * of an unsigned int, like 0xFFFFFFFF for -1, as MicroTCL's numbers do.
+ */
+static int MicroTCL_ScanInt(const char** p, int hex, int* value) {
+    const char* q = *p;
+    int negative = !hex && *q == '-';
+    q += (!hex && (*q == '-' || *q == '+')) ? 1 : 0;
+    if (hex && q[0] == '0' && (q[1] == 'x' || q[1] == 'X') && MicroTCL_HexValue(q[2]) >= 0) {
+        q += 2;
+    }
+    unsigned int limit = hex ? 0xFFFFFFFFU : (negative ? 0x80000000U : 0x7FFFFFFFU);
+    unsigned int magnitude = 0;
+    const char* digits = q;
+    for (int digit; (digit = hex ? MicroTCL_HexValue(*q) : (MicroTCL_IsDigit(*q) ? *q - '0' : -1)) >= 0; q++) {
+        unsigned int base = hex ? 16U : 10U;
+        magnitude = (magnitude > (limit - (unsigned int)digit) / base) ? limit : magnitude * base + (unsigned int)digit;
+    }
+    if (q == digits) {
+        return 0;
+    }
+    *value = negative ? (int)(0U - magnitude) : (int)magnitude;
+    *p = q;
+    return 1;
+}
+
+/*
+ * scan string format ?varName ...?: Reads values from the string, like sscanf(). %c is a
+ * character's code, %d and %x are whole numbers, %s is a word, and %f is a float. Without
+ * variables, it's a list of them, or empty when the string ends before the first. With them, it's
+ * how many it set, or -1.
+ */
+static TCL_Result MicroTCL_CmdScan(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    if (argc < 3) {
+        return TCL_WrongArgs(tcl, "scan string format ?varName ...?");
+    }
+    int conversions = 0;
+    for (const char* f = argv[2]; *f != '\0'; f++) {
+        if (*f == '%' && *++f != '%') {
+#ifndef MICROTCL_NO_FLOAT
+            if (*f != 'c' && *f != 'd' && *f != 'x' && *f != 's' && *f != 'f') {
+#else
+            if (*f != 'c' && *f != 'd' && *f != 'x' && *f != 's') {
+#endif
+                return (*f == '\0') ? TCL_Error(tcl, "bad scan conversion character \"\"") : TCL_Error(tcl, "bad scan conversion character \"%c\"", *f);
+            }
+            conversions++;
+        }
+    }
+    if (argc > 3 && argc - 3 != conversions) {
+        return TCL_Error(tcl, "different numbers of variable names and field specifiers");
+    }
+
+    const char* p = argv[1];
+    MicroTCL_String list = MicroTCL_StringNew(tcl);
+    int converted = 0;
+    int stopped = 0;
+    int ended = 0;
+    int index = 0;
+    TCL_Result result = TCL_OK;
+    for (const char* f = argv[2]; *f != '\0' && result == TCL_OK; f++) {
+        if (MicroTCL_IsSpace(*f) || *f == '\n') {
+            p = MicroTCL_SkipWhite(p);
+            continue;
+        }
+        if (*f != '%' || f[1] == '%') {
+            // Anything else has to match, apart from %%, which is a %.
+            f += (*f == '%') ? 1 : 0;
+            if (!stopped && *p == *f) {
+                p++;
+            }
+            else if (!stopped) {
+                stopped = 1;
+                ended = *p == '\0' && converted == 0;
+            }
+            continue;
+        }
+        char conversion = *++f;
+        char number[32];
+        char* text = NULL;
+        int matched = 0;
+        if (!stopped && conversion != 'c') {
+            p = MicroTCL_SkipWhite(p);
+        }
+        if (!stopped && *p != '\0') {
+            int value = 0;
+            if (conversion == 'c') {
+                matched = 1;
+                MicroTCL_Format(number, sizeof(number), "%d", (unsigned char)*p++);
+            }
+            else if (conversion == 'd' || conversion == 'x') {
+                matched = MicroTCL_ScanInt(&p, conversion == 'x', &value);
+                MicroTCL_Format(number, sizeof(number), "%d", value);
+            }
+#ifndef MICROTCL_NO_FLOAT
+            else if (conversion == 'f') {
+                char* end = NULL;
+                float real = MICROTCL_STRTOF(p, &end);
+                matched = end != NULL && end != p;
+                p = matched ? end : p;
+                MicroTCL_FormatFloat(real, number, sizeof(number));
+            }
+#endif
+            else {
+                const char* start = p;
+                while (*p != '\0' && !MicroTCL_IsSpace(*p) && *p != '\n') {
+                    p++;
+                }
+                text = MicroTCL_StrDup(start, (size_t)(p - start));
+                matched = 1;
+                if (text == NULL) {
+                    result = MicroTCL_OutOfMemory(tcl);
+                    break;
+                }
+            }
+        }
+        if (!matched && !stopped) {
+            // Like Tcl, a number that's only a sign at the end counts as the end.
+            stopped = 1;
+            ended = p[(*p == '-' || *p == '+') ? 1 : 0] == '\0' && converted == 0;
+        }
+        converted += matched;
+        const char* value = !matched ? "" : (text != NULL) ? text : number;
+        if (argc > 3) {
+            result = matched ? TCL_SetVar(tcl, argv[3 + index], value) : TCL_OK;
+        }
+        else if (!MicroTCL_ListAppend(&list, value)) {
+            result = MicroTCL_OutOfMemory(tcl);
+        }
+        MICROTCL_FREE(text);
+        index++;
+    }
+    if (result == TCL_OK && argc > 3) {
+        result = TCL_SetResultInt(tcl, ended ? -1 : converted);
+    }
+    else if (result == TCL_OK) {
+        result = ended ? TCL_SetResult(tcl, "") : MicroTCL_SetResultLength(tcl, MicroTCL_StringText(&list), list.length);
+    }
+    MicroTCL_StringFree(&list);
+    return result;
+}
+
+#endif
+
 #ifndef MICROTCL_NO_STDIO
 static TCL_Result MicroTCL_CmdGets(TCL* tcl, int argc, const char* argv[], void* userdata) {
     (void)userdata;
@@ -5970,6 +6119,9 @@ MICROTCL_API TCL* TCL_Init(void) {
         {"foreach", MicroTCL_CmdForeach, NULL},
 #ifndef MICROTCL_NO_FORMAT
         {"format", MicroTCL_CmdFormat, NULL},
+#endif
+#ifndef MICROTCL_NO_SCAN
+        {"scan", MicroTCL_CmdScan, NULL},
 #endif
 #ifndef MICROTCL_NO_STDIO
         {"gets", MicroTCL_CmdGets, NULL},

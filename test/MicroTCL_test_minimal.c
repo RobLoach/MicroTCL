@@ -1,7 +1,7 @@
 /*
  * MicroTCL_test_minimal.c - MicroTCL with MICROTCL_NO_FLOAT, MICROTCL_NO_STRING, MICROTCL_NO_LISTS,
- * MICROTCL_NO_FORMAT, MICROTCL_NO_EXPR_FUNCTIONS and MICROTCL_NO_SOURCE, and strings of at most 64
- * bytes.
+ * MICROTCL_NO_FORMAT, MICROTCL_NO_SCAN, MICROTCL_NO_EXPR_FUNCTIONS and MICROTCL_NO_SOURCE, and
+ * strings of at most 64 bytes.
  *
  * Checks that the core still works, and that what's left out is gone. Without floats, strtof()
  * isn't needed, so MICROTCL_STRTOF isn't defined, and stdlib.h comes only from malloc() and free().
@@ -13,6 +13,7 @@
 #define MICROTCL_NO_STRING
 #define MICROTCL_NO_LISTS
 #define MICROTCL_NO_FORMAT
+#define MICROTCL_NO_SCAN
 #define MICROTCL_NO_EXPR_FUNCTIONS
 #define MICROTCL_NO_SOURCE
 #define MICROTCL_MAX_STRING 64
@@ -102,6 +103,7 @@ int main(void) {
     EVAL_ERROR("lassign {a b} x", "invalid command name \"lassign\"");
     EVAL_ERROR("lsort {b a}", "invalid command name \"lsort\"");
     EVAL_ERROR("format %d 1", "invalid command name \"format\"");
+    EVAL_ERROR("scan a %c", "invalid command name \"scan\"");
     EVAL_ERROR("source minimal.tcl", "invalid command name \"source\"");
     tests++;
     failures += TCL_SetReadFile == 0 ? 0 : 1;

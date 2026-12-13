@@ -681,6 +681,20 @@ static void test_format(TCL* tcl) {
     EVAL_ERROR("format {% d} 5", "bad field specifier \" \"");
     EVAL_ERROR("format %#x 5", "bad field specifier \"#\"");
     EVAL_ERROR("format %99999999999d 1", "field width or precision too large");
+
+    // scan, which reads them back, like a character's code with %c.
+    EVAL("list [scan a %c] [scan abc %c%c] [scan { a} %c] [format %c [scan A %c]]", "97 {97 98} 32 A");
+    EVAL("list [scan { 12 34} {%d %d}] [scan 12 {%d %d}] [scan x %d] [scan {} %d] [scan - %d]", "{12 34} {12 {}} {{}} {} {}");
+    EVAL("list [scan ff %x] [scan 0xff %x] [scan FFFFFFFF %x] [scan -12abc %d%s] [scan {hello world} %s]", "255 255 -1 {-12 abc} hello");
+    EVAL("list [scan 99999999999 %d] [scan -99999999999 %d] [scan +5 %d] [scan 077 %d] [scan 0x10 %d]", "2147483647 -2147483648 5 77 0");
+    EVAL("list [scan key=7 key=%d] [scan key=7 kex=%d] [scan %5 %%%d] [scan 7,8 %d,%d] [scan {7 ,8} {%d ,%d}]", "7 {{}} 5 {7 8} {7 8}");
+    EVAL("list [scan {x=3 y=4} {x=%d y=%d} sx sy] $sx $sy", "2 3 4");
+    EVAL("list [scan {12 x} {%d %d} sa sb] $sa [info exists sb] [scan {} %d sa] [scan x %d sa]", "1 12 0 -1 0");
+    EVAL("list [scan 5 %f] [scan 2.5e1x %f%c] [scan .5 %f] [scan abc %f]", "5.0 {25.0 120} 0.5 {{}}");
+    EVAL_ERROR("scan 5 %d%d a", "different numbers of variable names and field specifiers");
+    EVAL_ERROR("scan 5 %z", "bad scan conversion character \"z\"");
+    EVAL_ERROR("scan 5 %", "bad scan conversion character \"\"");
+    EVAL_ERROR("scan 5", "wrong # args: should be \"scan string format ?varName ...?\"");
 }
 
 static void test_variables(TCL* tcl) {
