@@ -164,12 +164,11 @@ int main(int argc, char* argv[]) {
 
     // argv0, argv and argc, like Tcl's tclsh.
     TCL_SetVar(tcl, "argv0", (argc > 1) ? argv[1] : argv[0]);
-    char* args = TCL_MergeList((argc > 2) ? argc - 2 : 0, (const char* const*)argv + 2);
+    int count = (argc > 2) ? argc - 2 : 0;
+    char* args = TCL_MergeList(count, (const char* const*)argv + 2);
     TCL_SetVar(tcl, "argv", (args != NULL) ? args : "");
     TCL_Free(args);
-    char count[16];
-    snprintf(count, sizeof(count), "%d", (argc > 2) ? argc - 2 : 0);
-    TCL_SetVar(tcl, "argc", count);
+    TCL_SetVarInt(tcl, "argc", count);
 
     TCL_SetVar(tcl, "tcl_interactive", (argc > 1) ? "0" : "1");
 
