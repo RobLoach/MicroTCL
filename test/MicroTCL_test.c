@@ -691,6 +691,7 @@ static void test_format(TCL* tcl) {
     EVAL("list [scan {x=3 y=4} {x=%d y=%d} sx sy] $sx $sy", "2 3 4");
     EVAL("list [scan {12 x} {%d %d} sa sb] $sa [info exists sb] [scan {} %d sa] [scan x %d sa]", "1 12 0 -1 0");
     EVAL("list [scan 5 %f] [scan 2.5e1x %f%c] [scan .5 %f] [scan abc %f]", "5.0 {25.0 120} 0.5 {{}}");
+    EVAL("list [scan - x%d] [scan - x%d sa] [scan -5 x%d]", "{{}} 0 {{}}");
     EVAL_ERROR("scan 5 %d%d a", "different numbers of variable names and field specifiers");
     EVAL_ERROR("scan 5 %z", "bad scan conversion character \"z\"");
     EVAL_ERROR("scan 5 %", "bad scan conversion character \"\"");
