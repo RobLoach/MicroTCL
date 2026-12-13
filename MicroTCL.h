@@ -896,17 +896,29 @@ typedef struct MicroTCL_String {
     TCL* tcl; /* The interpreter told when it would grow past its limit, or NULL. */
 } MicroTCL_String;
 
+/* A variable or command, by its name, chained to the next in its bucket of a MicroTCL_Table. */
+typedef struct MicroTCL_Entry {
+    char* name;
+    struct MicroTCL_Entry* next;
+} MicroTCL_Entry;
+
+/* A hash table of entries, by their names. Its buckets aren't allocated until it has an entry. */
+typedef struct MicroTCL_Table {
+    MicroTCL_Entry** buckets;
+    size_t size; /* How many buckets there are, a power of two. */
+    size_t count;
+} MicroTCL_Table;
+
 /* A variable. A variable made by `global` links to the global variable of the same name. */
 typedef struct MicroTCL_Var {
-    char* name;
+    MicroTCL_Entry entry; /* First, so a pointer to its entry is a pointer to it. */
     MicroTCL_String value; /* Grows in place, like with append. Its data is NULL when the variable doesn't exist yet, like a global not yet set. */
     struct MicroTCL_Var* link;
-    struct MicroTCL_Var* next;
 } MicroTCL_Var;
 
 /* The variables of the global scope, or of a procedure call. */
 typedef struct MicroTCL_Frame {
-    MicroTCL_Var* vars;
+    MicroTCL_Table vars;
     struct MicroTCL_Frame* parent;
 } MicroTCL_Frame;
 
@@ -940,15 +952,14 @@ typedef struct MicroTCL_WordHeader {
 } MicroTCL_WordHeader;
 
 typedef struct MicroTCL_Command {
-    char* name;
+    MicroTCL_Entry entry; /* First, so a pointer to its entry is a pointer to it. */
     TCL_CommandFunc func;
     void* userdata;
     TCL_DeleteFunc deleteFunc;
-    struct MicroTCL_Command* next;
 } MicroTCL_Command;
 
 struct TCL {
-    MicroTCL_Command* commands;
+    MicroTCL_Table commands;
     MicroTCL_Frame global;
     MicroTCL_Frame* frame;
     MicroTCL_String result;
@@ -1434,16 +1445,71 @@ static size_t MicroTCL_DefaultInput(TCL* tcl, char* buffer, size_t size, void* u
 }
 #endif
 
+/* Hash tables */
+
+/* The bucket that a name goes in, by the FNV-1a hash of its length bytes. */
+static MicroTCL_Entry** MicroTCL_TableBucket(const MicroTCL_Table* table, const char* name, size_t length) {
+    size_t hash = 2166136261u;
+    for (size_t i = 0; i < length; i++) {
+        hash = (hash ^ (unsigned char)name[i]) * 16777619u;
+    }
+    return &table->buckets[hash & (table->size - 1)];
+}
+
+/* Finds the link to an entry by the length bytes at name, which needn't be terminated, or NULL. */
+static MicroTCL_Entry** MicroTCL_TableFind(const MicroTCL_Table* table, const char* name, size_t length) {
+    if (table->buckets == NULL) {
+        return NULL;
+    }
+    for (MicroTCL_Entry** link = MicroTCL_TableBucket(table, name, length); *link != NULL; link = &(*link)->next) {
+        if (MICROTCL_STRLEN((*link)->name) == length && MICROTCL_MEMCMP((*link)->name, name, length) == 0) {
+            return link;
+        }
+    }
+    return NULL;
+}
+
+/*
+ * Adds an entry that isn't in the table yet. Its buckets are allocated with the first entry, and
+ * doubled when there are twice as many entries as buckets. It only fails when the first can't be
+ * allocated, as one that can't grow still works, with longer chains.
+ */
+static int MicroTCL_TableAdd(MicroTCL_Table* table, MicroTCL_Entry* entry) {
+    size_t size = (table->buckets == NULL) ? 8 : (table->count >= table->size * 2) ? table->size * 2 : 0;
+    MicroTCL_Entry** buckets = (size > 0) ? (MicroTCL_Entry**)MICROTCL_MALLOC(sizeof(MicroTCL_Entry*) * size) : NULL;
+    if (buckets != NULL) {
+        MicroTCL_Table grown = {buckets, size, table->count};
+        for (size_t i = 0; i < size; i++) {
+            buckets[i] = NULL;
+        }
+        for (size_t i = 0; i < table->size; i++) {
+            while (table->buckets[i] != NULL) {
+                MicroTCL_Entry* moved = table->buckets[i];
+                MicroTCL_Entry** bucket = MicroTCL_TableBucket(&grown, moved->name, MICROTCL_STRLEN(moved->name));
+                table->buckets[i] = moved->next;
+                moved->next = *bucket;
+                *bucket = moved;
+            }
+        }
+        MICROTCL_FREE(table->buckets);
+        *table = grown;
+    }
+    if (table->buckets == NULL) {
+        return 0;
+    }
+    MicroTCL_Entry** bucket = MicroTCL_TableBucket(table, entry->name, MICROTCL_STRLEN(entry->name));
+    entry->next = *bucket;
+    *bucket = entry;
+    table->count++;
+    return 1;
+}
+
 /* Variables */
 
 /* Finds a variable by the length bytes at name, which needn't be terminated, so it isn't copied. */
 static MicroTCL_Var* MicroTCL_FindVar(MicroTCL_Frame* frame, const char* name, size_t length) {
-    for (MicroTCL_Var* var = frame->vars; var != NULL; var = var->next) {
-        if (MICROTCL_STRLEN(var->name) == length && MICROTCL_MEMCMP(var->name, name, length) == 0) {
-            return var;
-        }
-    }
-    return NULL;
+    MicroTCL_Entry** link = MicroTCL_TableFind(&frame->vars, name, length);
+    return (link != NULL) ? (MicroTCL_Var*)*link : NULL;
 }
 
 /*
@@ -1463,15 +1529,14 @@ static MicroTCL_Var* MicroTCL_LookupVar(TCL* tcl, const char* name, size_t lengt
         if (var == NULL) {
             return NULL;
         }
-        var->name = MicroTCL_StrDup(name, length);
-        if (var->name == NULL) {
+        var->entry.name = MicroTCL_StrDup(name, length);
+        if (var->entry.name == NULL || !MicroTCL_TableAdd(&frame->vars, &var->entry)) {
+            MICROTCL_FREE(var->entry.name);
             MICROTCL_FREE(var);
             return NULL;
         }
         var->value = MicroTCL_StringNew(tcl);
         var->link = NULL;
-        var->next = frame->vars;
-        frame->vars = var;
     }
     while (var != NULL && var->link != NULL) {
         var = var->link;
@@ -1480,18 +1545,22 @@ static MicroTCL_Var* MicroTCL_LookupVar(TCL* tcl, const char* name, size_t lengt
 }
 
 static void MicroTCL_FreeVars(TCL* tcl, MicroTCL_Frame* frame) {
-    MicroTCL_Var* var = frame->vars;
-    while (var != NULL) {
-        MicroTCL_Var* next = var->next;
-        if (tcl->resultVar == &var->value) {
-            MicroTCL_Result(tcl);
+    for (size_t i = 0; i < frame->vars.size; i++) {
+        while (frame->vars.buckets[i] != NULL) {
+            MicroTCL_Var* var = (MicroTCL_Var*)frame->vars.buckets[i];
+            frame->vars.buckets[i] = var->entry.next;
+            if (tcl->resultVar == &var->value) {
+                MicroTCL_Result(tcl);
+            }
+            MICROTCL_FREE(var->entry.name);
+            MicroTCL_StringFree(&var->value);
+            MICROTCL_FREE(var);
         }
-        MICROTCL_FREE(var->name);
-        MicroTCL_StringFree(&var->value);
-        MICROTCL_FREE(var);
-        var = next;
     }
-    frame->vars = NULL;
+    MICROTCL_FREE(frame->vars.buckets);
+    frame->vars.buckets = NULL;
+    frame->vars.size = 0;
+    frame->vars.count = 0;
 }
 
 MICROTCL_API const char* TCL_GetVar(TCL* tcl, const char* name) {
@@ -1561,12 +1630,8 @@ MICROTCL_API int TCL_UnsetVar(TCL* tcl, const char* name) {
 /* Commands */
 
 static MicroTCL_Command* MicroTCL_FindCommand(TCL* tcl, const char* name) {
-    for (MicroTCL_Command* command = tcl->commands; command != NULL; command = command->next) {
-        if (MicroTCL_StrEqual(command->name, name)) {
-            return command;
-        }
-    }
-    return NULL;
+    MicroTCL_Entry** link = MicroTCL_TableFind(&tcl->commands, name, MICROTCL_STRLEN(name));
+    return (link != NULL) ? (MicroTCL_Command*)*link : NULL;
 }
 
 MICROTCL_API TCL_Result TCL_CreateCommand(TCL* tcl, const char* name, TCL_CommandFunc func, void* userdata, TCL_DeleteFunc deleteFunc) {
@@ -1584,13 +1649,12 @@ MICROTCL_API TCL_Result TCL_CreateCommand(TCL* tcl, const char* name, TCL_Comman
         if (command == NULL) {
             return MicroTCL_OutOfMemory(tcl);
         }
-        command->name = MicroTCL_StrDup(name, MICROTCL_STRLEN(name));
-        if (command->name == NULL) {
+        command->entry.name = MicroTCL_StrDup(name, MICROTCL_STRLEN(name));
+        if (command->entry.name == NULL || !MicroTCL_TableAdd(&tcl->commands, &command->entry)) {
+            MICROTCL_FREE(command->entry.name);
             MICROTCL_FREE(command);
             return MicroTCL_OutOfMemory(tcl);
         }
-        command->next = tcl->commands;
-        tcl->commands = command;
     }
     command->func = func;
     command->userdata = userdata;
@@ -1611,19 +1675,17 @@ MICROTCL_API int TCL_DeleteCommand(TCL* tcl, const char* name) {
     if (tcl == NULL || name == NULL) {
         return 0;
     }
-    MicroTCL_Command** link = &tcl->commands;
-    while (*link != NULL && !MicroTCL_StrEqual((*link)->name, name)) {
-        link = &(*link)->next;
-    }
-    if (*link == NULL) {
+    MicroTCL_Entry** link = MicroTCL_TableFind(&tcl->commands, name, MICROTCL_STRLEN(name));
+    if (link == NULL) {
         return 0;
     }
-    MicroTCL_Command* command = *link;
-    *link = command->next;
+    MicroTCL_Command* command = (MicroTCL_Command*)*link;
+    *link = command->entry.next;
+    tcl->commands.count--;
     if (command->deleteFunc != NULL) {
         command->deleteFunc(command->userdata);
     }
-    MICROTCL_FREE(command->name);
+    MICROTCL_FREE(command->entry.name);
     MICROTCL_FREE(command);
     return 1;
 }
@@ -3998,9 +4060,7 @@ static TCL_Result MicroTCL_CallProc(TCL* tcl, int argc, const char* argv[], void
 
     // Its own variables, until it returns.
     proc->references++;
-    MicroTCL_Frame frame;
-    frame.vars = NULL;
-    frame.parent = tcl->frame;
+    MicroTCL_Frame frame = {{NULL, 0, 0}, tcl->frame};
     tcl->frame = &frame;
 
     TCL_Result result = TCL_OK;
@@ -4219,8 +4279,10 @@ static TCL_Result MicroTCL_CmdInfo(TCL* tcl, int argc, const char* argv[], void*
         // The names of the commands, matching the pattern when there is one, as a list.
         MicroTCL_String list = MicroTCL_StringNew(tcl);
         int ok = 1;
-        for (MicroTCL_Command* command = tcl->commands; command != NULL && ok; command = command->next) {
-            ok = (argc != 2 && !MicroTCL_GlobMatch(argv[2], command->name, 0)) || MicroTCL_ListAppend(&list, command->name);
+        for (size_t i = 0; i < tcl->commands.size; i++) {
+            for (MicroTCL_Entry* command = tcl->commands.buckets[i]; command != NULL && ok; command = command->next) {
+                ok = (argc != 2 && !MicroTCL_GlobMatch(argv[2], command->name, 0)) || MicroTCL_ListAppend(&list, command->name);
+            }
         }
         return MicroTCL_SetResultString(tcl, &list, ok);
     }
@@ -5857,9 +5919,15 @@ MICROTCL_API void TCL_Quit(TCL* tcl) {
     if (tcl == NULL) {
         return;
     }
-    while (tcl->commands != NULL) {
-        TCL_DeleteCommand(tcl, tcl->commands->name);
+    // A command's TCL_DeleteFunc could delete or add others, so each bucket is read again each time.
+    while (tcl->commands.count > 0) {
+        for (size_t i = 0; i < tcl->commands.size; i++) {
+            while (tcl->commands.buckets[i] != NULL) {
+                TCL_DeleteCommand(tcl, tcl->commands.buckets[i]->name);
+            }
+        }
     }
+    MICROTCL_FREE(tcl->commands.buckets);
     MicroTCL_FreeVars(tcl, &tcl->global);
     MicroTCL_StringFree(&tcl->result);
     MICROTCL_FREE(tcl->errorName);

@@ -201,7 +201,7 @@ int main(void) {
     passed = passed && expect(tcl, "info commands gets", "");
     passed = passed && expect(tcl, "string length [string repeat ab 3]", "6");
     passed = passed && expect(tcl, "puts stderr {discarded too}; lindex {a b} 1", "b");
-    passed = passed && expect(tcl, "info commands l*", "lrange llength list lindex lassign lappend");
+    passed = passed && expect(tcl, "set n 0; foreach c {lrange llength list lindex lassign lappend} {incr n [llength [info commands $c]]}; list $n [llength [info commands l*]]", "6 6");
     passed = passed && expect(tcl, "list [info commands upvar] [info commands uplevel] [catch {string is int 5}]", "{} {} 1");
     passed = passed && expect(tcl, "expr {1.5 * 2}", "3.0");
     passed = passed && expect(tcl, "expr {-1.25 / 2}", "-0.625");
