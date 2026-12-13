@@ -65,7 +65,7 @@ Hello, World!
 | Control Flow | `if`, `switch`, `while`, `for`, `foreach`, `break`, `continue` |
 | Procedures | `proc`, `return`, `upvar`, `uplevel` |
 | Evaluation | `eval`, `catch`, `error`, `source` |
-| Math | `expr`, with `+ - * / %`, `== != < > <= >=`, `eq`, `ne`, `&& \|\| !` and `?:`, and the functions `abs`, `bool`, `double`, `int`, `max`, `min`, `round`, `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log`, `log10`, `pow`, `floor`, `ceil`, `fmod` and `hypot` |
+| Math | `expr`, with `+ - * / %`, `== != < > <= >=`, `eq`, `ne`, `& \| << >>`, `&& \|\| !` and `?:`, and the functions `abs`, `bool`, `double`, `int`, `max`, `min`, `round`, `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log`, `log10`, `pow`, `floor`, `ceil`, `fmod` and `hypot` |
 | Lists | `list`, `llength`, `lindex`, `lrange`, `lappend`, `lassign`, `lsearch`, `lsort`, `lreverse`, `lrepeat`, `concat`, `join`, `split` |
 | Strings | `string`, with `compare`, `equal`, `first`, `index`, `is`, `length`, `match`, `range`, `repeat`, `tolower`, `toupper` and `trim` |
 | Formatting | `format`, like `sprintf()`, with `%d %i %u %x %X %c %s %f %e %E %g %G`, the `-` and `0` flags, widths and precisions |
@@ -197,7 +197,7 @@ Either way, `source` reads no files unless `TCL_SetReadFile()` is used.
 - `switch` matches with `-exact` or `-glob`, without `-regexp` or `-nocase`
 - `lsort` has `-ascii`, `-integer`, `-increasing` and `-decreasing`, and `lsearch` has `-exact` and `-glob`
 - There's no `{*}`, namespaces (apart from `$::name` for a global), `regexp`, or `dict`
-- `expr` has no `**`, bitwise operators, shifts, `in` or `ni`, though there's `pow()`
+- `expr` has no `**`, `^`, `~`, `in` or `ni`, though there's `pow()`
 - Expression syntax errors are reported more simply
 
 ## tclsh
