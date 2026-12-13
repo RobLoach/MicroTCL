@@ -1158,6 +1158,15 @@ static void test_scopes(TCL* tcl) {
     EVAL_ERROR("proc u {} {upvar 5 x y}; u", "bad level \"5\"");
     EVAL_ERROR("proc u3 {} {set y 1; upvar 1 x y}; u3", "variable \"y\" already exists");
 
+    // ::names are global, either side of upvar, and global ::name links the local name.
+    EVAL("proc gz {} {upvar 1 y ::z; set ::z 7}; gz; list $y $z", "7 7");
+    EVAL("set gx 0; proc gl {} {global ::gx; set gx 5}; gl; set gx", "5");
+    EVAL_ERROR("proc gs {} {upvar #0 x ::x}; gs", "can't upvar from variable to itself");
+
+    // Links that would go around in a circle fail, rather than looking up forever.
+    EVAL_ERROR("proc circle {} {upvar 0 a b; upvar 0 b a}; circle", "can't upvar from variable to itself");
+    EVAL_ERROR("proc circle3 {} {upvar 0 a b; upvar 0 b c; upvar 0 c a}; circle3", "can't upvar from variable to itself");
+
     EVAL("proc lv {} {uplevel {set fromup 42}}; lv; set fromup", "42");
     EVAL("proc lv2 {} {uplevel 1 set fromup2 43}; lv2; set fromup2", "43");
     EVAL("proc lv3 {} {lv4}; proc lv4 {} {uplevel #0 {set g0 1}; uplevel 2 {set g1 2}}; lv3; list $g0 $g1", "1 2");

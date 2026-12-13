@@ -4629,21 +4629,26 @@ static TCL_Result MicroTCL_CmdGlobal(TCL* tcl, int argc, const char* argv[], voi
         return TCL_OK;
     }
     for (int i = 1; i < argc; i++) {
-        size_t length = MICROTCL_STRLEN(argv[i]);
-        MicroTCL_Var* local = MicroTCL_FindVar(tcl->frame, argv[i], length);
+        // Like Tcl, `global ::name` links the local variable name.
+        const char* name = argv[i];
+        if (name[0] == ':' && name[1] == ':') {
+            name += 2;
+        }
+        size_t length = MICROTCL_STRLEN(name);
+        MicroTCL_Var* local = MicroTCL_FindVar(tcl->frame, name, length);
         if (local != NULL && local->link != NULL) {
             continue;
         }
         if (local != NULL && local->value.data != NULL) {
-            return TCL_Error(tcl, "variable \"%s\" already exists", argv[i]);
+            return TCL_Error(tcl, "variable \"%s\" already exists", name);
         }
 
         // Link a local variable to the global one, creating it unset when it doesn't exist yet.
         MicroTCL_Frame* frame = tcl->frame;
         tcl->frame = &tcl->global;
-        MicroTCL_Var* global = MicroTCL_LookupVar(tcl, argv[i], length, 1);
+        MicroTCL_Var* global = MicroTCL_LookupVar(tcl, name, length, 1);
         tcl->frame = frame;
-        local = (global != NULL) ? MicroTCL_LookupVar(tcl, argv[i], length, 1) : NULL;
+        local = (global != NULL) ? MicroTCL_LookupVar(tcl, name, length, 1) : NULL;
         if (local == NULL) {
             return MicroTCL_OutOfMemory(tcl);
         }
@@ -4874,33 +4879,49 @@ static TCL_Result MicroTCL_CmdUpvar(TCL* tcl, int argc, const char* argv[], void
         return (argc < 3 || (argc - 1 - found) % 2 != 0) ? TCL_WrongArgs(tcl, "upvar ?level? otherVar localVar ?otherVar localVar ...?") : TCL_ERROR;
     }
     for (int i = 1 + found; i < argc; i += 2) {
+        // Either name can be a ::name, which is in the global frame.
+        MicroTCL_Frame* otherFrame = frame;
+        MicroTCL_Frame* localFrame = tcl->frame;
         const char* other = argv[i];
         const char* local = argv[i + 1];
+        if (other[0] == ':' && other[1] == ':') {
+            otherFrame = &tcl->global;
+            other += 2;
+        }
+        if (local[0] == ':' && local[1] == ':') {
+            localFrame = &tcl->global;
+            local += 2;
+        }
         size_t otherLength = MICROTCL_STRLEN(other);
         size_t localLength = MICROTCL_STRLEN(local);
-        if (frame == tcl->frame && MicroTCL_StrEqual(other, local)) {
+        if (otherFrame == localFrame && MicroTCL_StrEqual(other, local)) {
             return TCL_Error(tcl, "can't upvar from variable to itself");
         }
-        MicroTCL_Var* existing = MicroTCL_FindVar(tcl->frame, local, localLength);
+        MicroTCL_Var* existing = MicroTCL_FindVar(localFrame, local, localLength);
         if (existing != NULL && existing->link == NULL && existing->value.data != NULL) {
-            return TCL_Error(tcl, "variable \"%s\" already exists", local);
+            return TCL_Error(tcl, "variable \"%s\" already exists", argv[i + 1]);
         }
 
         // The variable in the other frame, created unset when it doesn't exist yet, then a local
         // variable linked to it, like global does.
         MicroTCL_Frame* current = tcl->frame;
-        tcl->frame = frame;
+        tcl->frame = otherFrame;
         MicroTCL_Var* target = MicroTCL_LookupVar(tcl, other, otherLength, 1);
         tcl->frame = current;
         if (target == NULL) {
             return MicroTCL_OutOfMemory(tcl);
         }
+        // Linking a variable to what already links to it would go around in a circle.
+        if (existing == target) {
+            return TCL_Error(tcl, "can't upvar from variable to itself");
+        }
         if (existing == NULL) {
-            existing = MicroTCL_LookupVar(tcl, local, localLength, 1);
+            tcl->frame = localFrame;
+            existing = MicroTCL_LookupVar(tcl, local, localLength, 1) != NULL ? MicroTCL_FindVar(localFrame, local, localLength) : NULL;
+            tcl->frame = current;
             if (existing == NULL) {
                 return MicroTCL_OutOfMemory(tcl);
             }
-            existing = MicroTCL_FindVar(tcl->frame, local, localLength);
         }
         existing->link = target;
     }
