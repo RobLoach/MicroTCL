@@ -39,9 +39,9 @@ puts [greet Tcl friends family]
     {
         name: 'Lists and strings',
         script: `set fruits {banana apple cherry apple}
-puts "Sorted: [lsort -unique $fruits]"
+puts "Sorted: [lsort $fruits]"
 puts "Reversed: [lreverse $fruits]"
-puts "Apples at: [lsearch -all $fruits apple]"
+puts "Cherry at: [lsearch $fruits cherry]"
 
 set sentence "the quick brown fox"
 puts [string toupper $sentence]
@@ -93,7 +93,7 @@ puts "Read $count lines."
         script: `puts [expr {sqrt(2)}]
 puts [expr {pow(2, 10)}]
 puts [expr {round(3.7) + int(2.9)}]
-puts [format "%.3f %x %o %e" [expr {atan2(1, 1) * 4}] 255 8 12345.678]
+puts [format "%.3f %x %e" [expr {atan2(1, 1) * 4}] 255 12345.678]
 puts [expr {max(3, 7, 5)}]
 `,
     },

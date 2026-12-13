@@ -68,7 +68,7 @@ Hello, World!
 | Math | `expr`, with `+ - * / %`, `== != < > <= >=`, `eq`, `ne`, `&& \|\| !` and `?:`, and the functions `abs`, `bool`, `double`, `int`, `max`, `min`, `round`, `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log`, `log10`, `pow`, `floor`, `ceil`, `fmod` and `hypot` |
 | Lists | `list`, `llength`, `lindex`, `lrange`, `lappend`, `lassign`, `lsearch`, `lsort`, `lreverse`, `lrepeat`, `concat`, `join`, `split` |
 | Strings | `string`, with `compare`, `equal`, `first`, `index`, `is`, `length`, `match`, `range`, `tolower`, `toupper` and `trim` |
-| Formatting | `format`, like `sprintf()`, with flags, widths, precisions and `%n$` positions |
+| Formatting | `format`, like `sprintf()`, with `%d %i %u %x %X %c %s %f %e %E %g %G`, flags, widths and precisions |
 | Input and Output | `puts`, `gets stdin` |
 
 ## API
@@ -193,8 +193,9 @@ Either way, `source` reads no files unless `TCL_SetReadFile()` is used.
 - The channels are `stdin`, `stdout` and `stderr`, without `open` or `close`
 - `source` has no `-encoding`
 - Arrays are variables named like `name(index)`, without the `array` command
-- `format`'s `l` size is accepted, but numbers are always `int`s
+- `format` has no `%n$` positions, `*` widths, size letters like `%ld`, or `%o %b %p %a`
 - `switch` matches with `-exact` or `-glob`, without `-regexp` or `-nocase`
+- `lsort` has `-ascii`, `-integer`, `-increasing` and `-decreasing`, and `lsearch` has `-exact` and `-glob`
 - There's no `{*}`, namespaces (apart from `$::name` for a global), `regexp`, or `dict`
 - `expr` has no `**`, bitwise operators, shifts, `in` or `ni`, though there's `pow()`
 - Expression syntax errors are reported more simply
