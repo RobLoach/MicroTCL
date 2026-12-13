@@ -675,6 +675,17 @@ static void test_format(TCL* tcl) {
 }
 
 static void test_variables(TCL* tcl) {
+    // Many variables and commands, which grow their hash tables, and are found again after.
+    EVAL("for {set i 0} {$i < 5000} {incr i} {set v$i $i}; set sum 0; for {set i 0} {$i < 5000} {incr i} {incr sum [set v$i]}; set sum", "12497500");
+    EVAL("proc locals {} {for {set i 0} {$i < 3000} {incr i} {set l$i $i}; set l2999}; locals", "2999");
+    EVAL("for {set i 0} {$i < 300} {incr i} {proc p$i {} \"return $i\"}; list [p0] [p299] [llength [info commands {p[0-9]*}]]", "0 299 300");
+    for (int i = 0; i < 300; i++) {
+        char name[16];
+        snprintf(name, sizeof(name), "p%d", i);
+        CHECK(TCL_DeleteCommand(tcl, name) && !TCL_DeleteCommand(tcl, name));
+    }
+    EVAL("llength [info commands {p[0-9]*}]", "0");
+    EVAL("unset v4999; list [info exists v4999] [info exists v4998] [set v4999 again]", "0 1 again");
     EVAL("info exists newvar", "0");
     EVAL("set newvar 1; info exists newvar", "1");
     EVAL("unset newvar; info exists newvar", "0");
