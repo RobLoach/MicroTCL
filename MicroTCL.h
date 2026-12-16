@@ -2533,17 +2533,14 @@ MICROTCL_API TCL_Result TCL_Call(TCL* tcl, int argc, const char* argv[]) {
 /* Numbers */
 
 /*
- * Parses a whole number that fits in an int, allowing whitespace around it, and 0x, 0o and 0b
- * prefixes. Decimal numbers go from INT_MIN to INT_MAX. The others go up to UINT_MAX, as in C, and
- * become the int with the same bits, so 0xFF0000FF, a colour, is -16776961, and 0xFFFFFFFF is -1.
- * A minus sign negates them, wrapping around, as expr's - does. tooLarge, when given, is set to
- * whether it failed only because the number is too large.
+ * Reads a whole number at the start of text, with 0x, 0o and 0b prefixes, setting end to what
+ * follows it, and overflow to whether it's too large. Decimal numbers go from INT_MIN to INT_MAX.
+ * The others go up to UINT_MAX, as in C, and become the int with the same bits, so 0xFF0000FF, a
+ * colour, is -16776961, and 0xFFFFFFFF is -1. A minus sign negates them, wrapping around, as
+ * expr's - does.
  */
-static int MicroTCL_ParseIntRange(const char* text, int* value, int* tooLarge) {
-    if (tooLarge != NULL) {
-        *tooLarge = 0;
-    }
-    const char* p = MicroTCL_SkipWhite(text);
+static int MicroTCL_ParseIntPrefix(const char* text, const char** end, int* value, int* overflow) {
+    const char* p = text;
     int negative = 0;
     if (*p == '+' || *p == '-') {
         negative = *p == '-';
@@ -2558,14 +2555,14 @@ static int MicroTCL_ParseIntRange(const char* text, int* value, int* tooLarge) {
     const char* digits = p;
     unsigned int limit = (base != 10) ? ~0U : negative ? 0U - (unsigned int)INT_MIN : (unsigned int)INT_MAX;
     unsigned int result = 0;
-    int overflow = 0;
+    *overflow = 0;
     for (;;) {
         int digit = MicroTCL_HexValue(*p);
         if (digit < 0 || (unsigned int)digit >= base) {
             break;
         }
         if (result > (limit - (unsigned int)digit) / base) {
-            overflow = 1;
+            *overflow = 1;
         }
         result = result * base + (unsigned int)digit;
         p++;
@@ -2573,18 +2570,32 @@ static int MicroTCL_ParseIntRange(const char* text, int* value, int* tooLarge) {
     if (p == digits) {
         return 0;
     }
-    p = MicroTCL_SkipWhite(p);
-    if (*p != '\0' || overflow) {
-        if (tooLarge != NULL) {
-            *tooLarge = overflow && *p == '\0';
-        }
-        return 0;
-    }
     if (negative) {
         result = 0U - result;
     }
     // The int with the same bits, without converting a number larger than INT_MAX to an int.
     *value = (result <= (unsigned int)INT_MAX) ? (int)result : -(int)~result - 1;
+    *end = p;
+    return 1;
+}
+
+/*
+ * Parses a whole number that fits in an int, like MicroTCL_ParseIntPrefix(), allowing whitespace
+ * around it. tooLarge, when given, is set to whether it failed only because the number is too large.
+ */
+static int MicroTCL_ParseIntRange(const char* text, int* value, int* tooLarge) {
+    int number = 0;
+    int overflow = 0;
+    const char* p = MicroTCL_SkipWhite(text);
+    int parsed = MicroTCL_ParseIntPrefix(p, &p, &number, &overflow);
+    p = parsed ? MicroTCL_SkipWhite(p) : p;
+    if (tooLarge != NULL) {
+        *tooLarge = parsed && overflow && *p == '\0';
+    }
+    if (!parsed || overflow || *p != '\0') {
+        return 0;
+    }
+    *value = number;
     return 1;
 }
 
@@ -3135,23 +3146,43 @@ MICROTCL_API TCL_Result TCL_SetResultList(TCL* tcl, int count, const char* const
 }
 
 #if !defined(MICROTCL_NO_LISTS) || !defined(MICROTCL_NO_STRING)
-/* Parses an index into something of the given length, like 2, end or end-1. */
+/* Parses an index into something of the given length, like 2, 1+1, end or end-1. */
 static TCL_Result MicroTCL_GetIndex(TCL* tcl, const char* text, int length, int* index) {
-    int offset = 0;
+    int base = 0;
+    int overflow = 0;
+    const char* p = NULL;
     if (text[0] == 'e' && text[1] == 'n' && text[2] == 'd') {
-        if (text[3] != '\0' && ((text[3] != '-' && text[3] != '+') || !MicroTCL_ParseInt(text + 4, &offset))) {
-            return TCL_Error(tcl, "bad index \"%s\": must be integer?[+-]integer? or end?[+-]integer?", text);
-        }
-        // Past the ends of an int is past the ends of anything, so it stops there rather than overflowing.
-        if (text[3] == '-') {
-            offset = (offset == INT_MIN) ? INT_MAX : -offset;
-        }
-        int end = length - 1;
-        *index = (offset > 0 && end > INT_MAX - offset) ? INT_MAX : (offset < 0 && end < INT_MIN - offset) ? INT_MIN : end + offset;
+        base = length - 1;
+        p = text + 3;
+    }
+    else if (MicroTCL_ParseInt(text, index)) {
         return TCL_OK;
     }
-    if (!MicroTCL_ParseInt(text, index)) {
+    else if (!MicroTCL_ParseIntPrefix(text, &p, &base, &overflow) || overflow) {
+        p = NULL;
+    }
+
+    // Then + or - and an integer, like the -1 in end-1 or the +1 in 2+1. As in Tcl, that integer may
+    // have its own sign, so end--1 is end+1 and 1+-1 is 0, but there's no whitespace around the + or -.
+    int offset = 0;
+    int subtract = 0;
+    if (p != NULL && *p != '\0') {
+        const char* end = p;
+        subtract = *p == '-';
+        if ((*p != '-' && *p != '+') || !MicroTCL_ParseIntPrefix(p + 1, &end, &offset, &overflow) || overflow || *end != '\0') {
+            p = NULL;
+        }
+    }
+    if (p == NULL) {
         return TCL_Error(tcl, "bad index \"%s\": must be integer?[+-]integer? or end?[+-]integer?", text);
+    }
+
+    // Past the ends of an int is past the ends of anything, so it stops there rather than overflowing.
+    if (subtract) {
+        *index = (offset < 0 && base > INT_MAX + offset) ? INT_MAX : (offset > 0 && base < INT_MIN + offset) ? INT_MIN : base - offset;
+    }
+    else {
+        *index = (offset > 0 && base > INT_MAX - offset) ? INT_MAX : (offset < 0 && base < INT_MIN - offset) ? INT_MIN : base + offset;
     }
     return TCL_OK;
 }
