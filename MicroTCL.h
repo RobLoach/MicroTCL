@@ -69,7 +69,7 @@ extern "C" {
 #define MICROTCL_MINOR_VERSION 3
 
 /** The micro/patch version of MicroTCL. */
-#define MICROTCL_MICRO_VERSION 0
+#define MICROTCL_MICRO_VERSION 1
 
 /** Combines a major, minor and micro version into a single integer. */
 #define MICROTCL_VERSIONNUM(X, Y, Z) ((X) * 1000000 + (Y) * 1000 + (Z))
