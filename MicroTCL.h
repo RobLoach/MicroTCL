@@ -985,6 +985,7 @@ struct TCL {
     MicroTCL_String result;
     MicroTCL_String* resultVar; /* A variable's value that is the result, copied to it when needed. */
     int tooLong; /* Whether a string failed to grow past its limit, rather than running out of memory. */
+    int links; /* How many variables link to others, as array elements only look for links when there are some. */
     int depth;
     int depthLimit; /* How deeply scripts can nest. */
     size_t stringLimit; /* The most bytes a string can grow to, or 0 for MICROTCL_MAX_STRING. */
@@ -1561,14 +1562,48 @@ static MicroTCL_Var* MicroTCL_FindVar(MicroTCL_Frame* frame, const char* name, s
     return (link != NULL) ? (MicroTCL_Var*)*link : NULL;
 }
 
-/* The frame a variable's name is in: the current one, or the global one for a ::name, without the ::. */
-static MicroTCL_Frame* MicroTCL_VarFrame(TCL* tcl, const char** name, size_t* length) {
+/*
+ * The frame a variable's name is in: the current one, or the global one for a ::name, without the
+ * ::. An element of an array that `global` or `upvar` links to another, like a(i), is an element of
+ * that one, in its frame, with its name made in element, to free after. NULL is out of memory.
+ */
+static MicroTCL_Frame* MicroTCL_VarFrame(TCL* tcl, const char** name, size_t* length, MicroTCL_String* element) {
+    MicroTCL_Frame* frame = tcl->frame;
     if (*length >= 2 && (*name)[0] == ':' && (*name)[1] == ':') {
         *name += 2;
         *length -= 2;
-        return &tcl->global;
+        frame = &tcl->global;
     }
-    return tcl->frame;
+    if (tcl->links == 0 || *length == 0 || (*name)[*length - 1] != ')') {
+        return frame;
+    }
+    size_t open = 0;
+    while (open < *length && (*name)[open] != '(') {
+        open++;
+    }
+    MicroTCL_Var* array = (open > 0 && open < *length) ? MicroTCL_FindVar(frame, *name, open) : NULL;
+    if (array == NULL || array->link == NULL) {
+        return frame;
+    }
+    while (array->link != NULL) {
+        array = array->link;
+    }
+
+    // What it links to is in this frame, or one that called it.
+    size_t arrayLength = MICROTCL_STRLEN(array->entry.name);
+    MicroTCL_Frame* linked = tcl->frame;
+    while (linked != NULL && MicroTCL_FindVar(linked, array->entry.name, arrayLength) != array) {
+        linked = linked->parent;
+    }
+    if (linked == NULL) {
+        return frame;
+    }
+    if (!MicroTCL_StringAppend(element, array->entry.name, arrayLength) || !MicroTCL_StringAppend(element, *name + open, *length - open)) {
+        return NULL;
+    }
+    *name = element->data;
+    *length = element->length;
+    return linked;
 }
 
 /*
@@ -1576,22 +1611,28 @@ static MicroTCL_Frame* MicroTCL_VarFrame(TCL* tcl, const char** name, size_t* le
  * `upvar` links, optionally creating it.
  */
 static MicroTCL_Var* MicroTCL_LookupVar(TCL* tcl, const char* name, size_t length, int create) {
-    MicroTCL_Frame* frame = MicroTCL_VarFrame(tcl, &name, &length);
-    MicroTCL_Var* var = MicroTCL_FindVar(frame, name, length);
-    if (var == NULL && create) {
+    MicroTCL_String element = MicroTCL_StringNew(tcl);
+    MicroTCL_Frame* frame = MicroTCL_VarFrame(tcl, &name, &length, &element);
+    MicroTCL_Var* var = (frame != NULL) ? MicroTCL_FindVar(frame, name, length) : NULL;
+    if (var == NULL && frame != NULL && create) {
         var = (MicroTCL_Var*)MICROTCL_MALLOC(sizeof(MicroTCL_Var));
-        if (var == NULL) {
-            return NULL;
+        char* copy = (var != NULL) ? MicroTCL_StrDup(name, length) : NULL;
+        if (copy != NULL) {
+            var->entry.name = copy;
         }
-        var->entry.name = MicroTCL_StrDup(name, length);
-        if (var->entry.name == NULL || !MicroTCL_TableAdd(&frame->vars, &var->entry)) {
-            MICROTCL_FREE(var->entry.name);
+        if (copy == NULL || !MicroTCL_TableAdd(&frame->vars, &var->entry)) {
+            MICROTCL_FREE(copy);
             MICROTCL_FREE(var);
-            return NULL;
+            var = NULL;
         }
-        var->value = MicroTCL_StringNew(tcl);
-        var->link = NULL;
-        var->links = 0;
+        else {
+            var->value = MicroTCL_StringNew(tcl);
+            var->link = NULL;
+            var->links = 0;
+        }
+    }
+    if (element.data != NULL) {
+        MicroTCL_StringFree(&element);
     }
     while (var != NULL && var->link != NULL) {
         var = var->link;
@@ -1600,9 +1641,12 @@ static MicroTCL_Var* MicroTCL_LookupVar(TCL* tcl, const char* name, size_t lengt
 }
 
 /* Links a variable to another, like `global` and `upvar` do, counting the links to each. */
-static void MicroTCL_Link(MicroTCL_Var* var, MicroTCL_Var* target) {
+static void MicroTCL_Link(TCL* tcl, MicroTCL_Var* var, MicroTCL_Var* target) {
     if (var->link != NULL) {
         var->link->links--;
+    }
+    else {
+        tcl->links++;
     }
     target->links++;
     var->link = target;
@@ -1625,6 +1669,7 @@ static void MicroTCL_FreeVars(TCL* tcl, MicroTCL_Frame* frame) {
             MicroTCL_Var* var = (MicroTCL_Var*)entry;
             if (var->link != NULL) {
                 var->link->links--;
+                tcl->links--;
             }
         }
     }
@@ -1690,8 +1735,12 @@ MICROTCL_API int TCL_UnsetVar(TCL* tcl, const char* name) {
     }
 
     size_t length = MICROTCL_STRLEN(name);
-    MicroTCL_Frame* frame = MicroTCL_VarFrame(tcl, &name, &length);
-    MicroTCL_Entry** slot = MicroTCL_TableFind(&frame->vars, name, length);
+    MicroTCL_String element = MicroTCL_StringNew(tcl);
+    MicroTCL_Frame* frame = MicroTCL_VarFrame(tcl, &name, &length, &element);
+    MicroTCL_Entry** slot = (frame != NULL) ? MicroTCL_TableFind(&frame->vars, name, length) : NULL;
+    if (element.data != NULL) {
+        MicroTCL_StringFree(&element);
+    }
     if (slot == NULL) {
         return 0;
     }
@@ -4390,7 +4439,7 @@ static TCL_Result MicroTCL_CmdGlobal(TCL* tcl, int argc, const char* argv[], voi
         if (local == NULL) {
             return MicroTCL_OutOfMemory(tcl);
         }
-        MicroTCL_Link(local, global);
+        MicroTCL_Link(tcl, local, global);
     }
     return TCL_OK;
 }
@@ -4663,7 +4712,7 @@ static TCL_Result MicroTCL_CmdUpvar(TCL* tcl, int argc, const char* argv[], void
                 return MicroTCL_OutOfMemory(tcl);
             }
         }
-        MicroTCL_Link(existing, target);
+        MicroTCL_Link(tcl, existing, target);
     }
     return TCL_SetResult(tcl, "");
 }
