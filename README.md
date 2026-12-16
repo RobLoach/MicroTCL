@@ -203,7 +203,7 @@ Either way, `source` reads no files unless `TCL_SetReadFile()` is used.
 
 ## tclsh
 
-[bin/tclsh.c](bin/tclsh.c) is a shell for MicroTCL, like Tcl's. Run it alone for an interactive shell, or give it a script, which gets `argv0`, `argv`, `argc` and `exit`.
+[bin/tclsh.c](bin/tclsh.c) is a shell for MicroTCL, like Tcl's. Run it alone for an interactive shell, or give it a script, which gets `argv0`, `argv`, `argc`, `exit`, and `help` to list the available commands.
 
 ```tcl
 # hello.tcl

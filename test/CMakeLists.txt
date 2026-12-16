@@ -56,6 +56,12 @@ if (MICROTCL_BUILD_TCLSH)
         PASS_REGULAR_EXPRESSION "^% keep\n% keep\n% \n$"
     )
 
+    # help lists the commands in order, including the shell's own.
+    add_test(NAME tclsh_help COMMAND sh -c "printf 'help\\n' | $<TARGET_FILE:tclsh>")
+    set_tests_properties(tclsh_help PROPERTIES
+        PASS_REGULAR_EXPRESSION "^% [^\n]*append [^\n]*exit [^\n]*help [^\n]*while\n% \n$"
+    )
+
     # exit with a code that POSIX would cut down to 0, and with one that isn't a number.
     add_test(NAME tclsh_exit_256 COMMAND sh -c "printf 'exit 256\\n' | $<TARGET_FILE:tclsh>")
     set_tests_properties(tclsh_exit_256 PROPERTIES WILL_FAIL TRUE)
