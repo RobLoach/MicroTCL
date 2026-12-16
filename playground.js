@@ -39,13 +39,13 @@ puts [greet Tcl friends family]
     {
         name: 'Lists and strings',
         script: `set fruits {banana apple cherry apple}
-puts "Sorted: [lsort -unique $fruits]"
+puts "Sorted: [lsort $fruits]"
 puts "Reversed: [lreverse $fruits]"
-puts "Apples at: [lsearch -all $fruits apple]"
+puts "Cherry at: [lsearch $fruits cherry]"
 
 set sentence "the quick brown fox"
 puts [string toupper $sentence]
-puts [string map {quick slow brown red} $sentence]
+puts [string range $sentence 4 8]
 foreach word [split $sentence] {
     puts [format "%-6s %2d letters" $word [string length $word]]
 }
@@ -89,11 +89,97 @@ puts "Read $count lines."
 `,
     },
     {
+        name: 'Text adventure',
+        input: 'look\ntake lamp\ngo east\nunlock\ngo north\ntake key\ninventory\ndance\ngo south\nunlock\ngo east\n',
+        script: `# A tiny text adventure. Each line of the input, under "Arguments and input", is a command.
+set desc(hall) "a dusty hall. A locked door leads east."
+set desc(kitchen) "a cold kitchen that smells of old bread."
+set desc(garden) "a sunny garden. You're free!"
+set exits(hall) {north kitchen}
+set exits(kitchen) {south hall}
+set exits(garden) {}
+set items(hall) {lamp}
+set items(kitchen) {key bread}
+set items(garden) {}
+set room hall
+set carrying {}
+
+proc look {} {
+    global room
+    puts "You're in $::desc($room)"
+    if {[llength $::items($room)] > 0} {
+        puts "You see: [join $::items($room) {, }]"
+    }
+    set ways {}
+    foreach {way to} $::exits($room) {
+        lappend ways $way
+    }
+    puts "Exits: [join $ways {, }]"
+}
+
+proc go {direction} {
+    global room
+    foreach {way to} $::exits($room) {
+        if {$way eq $direction} {
+            set room $to
+            look
+            return
+        }
+    }
+    puts "You can't go $direction."
+}
+
+proc take {item} {
+    global room carrying
+    set index [lsearch -exact $::items($room) $item]
+    if {$index < 0} {
+        puts "There's no $item here."
+        return
+    }
+    set ::items($room) [concat [lrange $::items($room) 0 [expr {$index - 1}]] [lrange $::items($room) [expr {$index + 1}] end]]
+    lappend carrying $item
+    puts "Taken: $item."
+}
+
+proc unlock {} {
+    global room carrying
+    if {$room ne "hall"} {
+        puts "There's nothing to unlock here."
+    } elseif {[lsearch -exact $carrying key] < 0} {
+        puts "The door is locked. You need a key."
+    } else {
+        lappend ::exits(hall) east garden
+        puts "The key turns, and the door swings open."
+    }
+}
+
+look
+while {[gets stdin line] >= 0} {
+    puts "\\n> $line"
+    switch -glob -- $line {
+        look { look }
+        {go *} { go [lindex $line 1] }
+        {take *} { take [lindex $line 1] }
+        unlock { unlock }
+        inventory - i {
+            puts "You carry: [expr {[llength $carrying] ? [join $carrying {, }] : {nothing}}]"
+        }
+        quit { break }
+        default { puts "Try: look, go <way>, take <thing>, unlock, inventory or quit." }
+    }
+    if {$room eq "garden"} {
+        puts "\\nThe end."
+        break
+    }
+}
+`,
+    },
+    {
         name: 'Maths',
         script: `puts [expr {sqrt(2)}]
-puts [expr {2 ** 10}]
+puts [expr {pow(2, 10)}]
 puts [expr {round(3.7) + int(2.9)}]
-puts [format "%.3f %x %o %e" [expr {atan2(1, 1) * 4}] 255 8 12345.678]
+puts [format "%.3f %x %e" [expr {atan2(1, 1) * 4}] 255 12345.678]
 puts [expr {max(3, 7, 5)}]
 `,
     },
