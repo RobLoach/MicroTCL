@@ -1070,16 +1070,26 @@ static int MicroTCL_HexValue(char c) {
     return -1;
 }
 
-static int MicroTCL_StrCompare(const char* a, const char* b) {
-    while (*a != '\0' && *a == *b) {
-        a++;
-        b++;
+/*
+ * Compares two strings, optionally ignoring the case of ASCII letters, and only up to a length,
+ * unless it's negative, like strncmp(). Returns -1, 0 or 1.
+ */
+static int MicroTCL_StringCompare(const char* a, const char* b, int nocase, int length) {
+    for (int i = 0; length < 0 || i < length; i++) {
+        unsigned char x = (unsigned char)(nocase ? MicroTCL_ToLower(a[i]) : a[i]);
+        unsigned char y = (unsigned char)(nocase ? MicroTCL_ToLower(b[i]) : b[i]);
+        if (x != y) {
+            return (x < y) ? -1 : 1;
+        }
+        if (x == '\0') {
+            break;
+        }
     }
-    return (unsigned char)*a - (unsigned char)*b;
+    return 0;
 }
 
 static int MicroTCL_StrEqual(const char* a, const char* b) {
-    return MicroTCL_StrCompare(a, b) == 0;
+    return MicroTCL_StringCompare(a, b, 0, -1) == 0;
 }
 
 /*
@@ -3876,7 +3886,7 @@ static int MicroTCL_ExprBinary(MicroTCL_Expr* expr, const char* op, MicroTCL_Val
 #endif
         }
         else {
-            order = MicroTCL_StrCompare(MicroTCL_ValueString(a, bufferA, sizeof(bufferA)), MicroTCL_ValueString(b, bufferB, sizeof(bufferB)));
+            order = MicroTCL_StringCompare(MicroTCL_ValueString(a, bufferA, sizeof(bufferA)), MicroTCL_ValueString(b, bufferB, sizeof(bufferB)), 0, -1);
         }
         // ==, !=, <, >, <= and >=.
         MicroTCL_ValueInt(out, (op[0] == '!') ? order != 0 : (order == 0 && op[1] == '=') || (order < 0 && op[0] == '<') || (order > 0 && op[0] == '>'));
@@ -5482,7 +5492,7 @@ static TCL_Result MicroTCL_CmdLsort(TCL* tcl, int argc, const char* argv[], void
                     if (a < middle && b < right) {
                         int x = from[a];
                         int y = from[b];
-                        compared = integer ? (numbers[x] > numbers[y]) - (numbers[x] < numbers[y]) : MicroTCL_StrCompare(items[x], items[y]);
+                        compared = integer ? (numbers[x] > numbers[y]) - (numbers[x] < numbers[y]) : MicroTCL_StringCompare(items[x], items[y], 0, -1);
                     }
                     int takeA = a < middle && (b >= right || (decreasing ? compared >= 0 : compared <= 0));
                     to[k] = takeA ? from[a++] : from[b++];
@@ -5832,24 +5842,6 @@ static TCL_Result MicroTCL_StringIs(TCL* tcl, int argc, const char* argv[]) {
     return TCL_SetResultInt(tcl, is);
 }
 #endif
-
-/*
- * Compares two strings, optionally ignoring the case of ASCII letters, and only up to a length,
- * unless it's negative, like strncmp(). Returns -1, 0 or 1.
- */
-static int MicroTCL_StringCompare(const char* a, const char* b, int nocase, int length) {
-    for (int i = 0; length < 0 || i < length; i++) {
-        unsigned char x = (unsigned char)(nocase ? MicroTCL_ToLower(a[i]) : a[i]);
-        unsigned char y = (unsigned char)(nocase ? MicroTCL_ToLower(b[i]) : b[i]);
-        if (x != y) {
-            return (x < y) ? -1 : 1;
-        }
-        if (x == '\0') {
-            break;
-        }
-    }
-    return 0;
-}
 
 /* string compare|equal ?-nocase? ?-length int? string1 string2 */
 static TCL_Result MicroTCL_StringEqual(TCL* tcl, int argc, const char* argv[], int equal) {
