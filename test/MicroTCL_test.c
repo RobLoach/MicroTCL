@@ -1215,6 +1215,14 @@ static void test_scopes(TCL* tcl) {
     EVAL("proc lk {} {upvar 1 lv l; unset l; set l 2}; proc lo {} {set lv 1; lk; set lv}; lo", "2");
     EVAL("proc la {} {set a 1; upvar 0 a b; unset a; set b 3; set a}; la", "3");
 
+    // global and upvar link arrays too, so their elements are the linked array's.
+    EVAL("set gd(hall) H; proc ga {} {global gd; set gd(new) N; incr gd(count); list $gd(hall) [info exists gd(none)]}; list [ga] $gd(new) $gd(count)", "{H 0} N 1");
+    EVAL("proc gu {} {global gd; unset gd(new); lappend gd(hall) x}; gu; list [info exists gd(new)] $gd(hall)", "0 {H x}");
+    EVAL("proc ui {name} {upvar 1 $name arr; incr arr(n)}; proc uo {} {set counts(n) 5; ui counts; set counts(n)}; uo", "6");
+    EVAL("proc u1 {} {global ga1; u2}; proc u2 {} {upvar 1 ga1 q; set q(w) deep}; u1; set ga1(w)", "deep");
+    EVAL("proc u0 {} {upvar 0 ur us; set us(1) a; set ur(1)}; u0", "a");
+    EVAL("set {gk(a b)} sp; proc gs {} {global gk; set k \"a b\"; set gk($k)}; gs", "sp");
+
     // ::names are global, either side of upvar, and global ::name links the local name.
     EVAL("proc gz {} {upvar 1 y ::z; set ::z 7}; gz; list $y $z", "7 7");
     EVAL("set gx 0; proc gl {} {global ::gx; set gx 5}; gl; set gx", "5");
