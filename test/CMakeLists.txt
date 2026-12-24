@@ -60,6 +60,12 @@ if (MICROTCL_BUILD_TCLSH)
         PASS_REGULAR_EXPRESSION "^% keep\n% keep\n% \n$"
     )
 
+    # A command that's unfinished when the input ends says what it's missing, like in a script.
+    add_test(NAME tclsh_stdin_unfinished COMMAND sh -c "printf 'puts 1\nproc f {} {\n  puts x\n' | $<TARGET_FILE:tclsh> 2>&1")
+    set_tests_properties(tclsh_stdin_unfinished PROPERTIES
+        PASS_REGULAR_EXPRESSION "^% 1\n% > > \nmissing close-brace\n$"
+    )
+
     # help lists the commands in order, including the shell's own.
     add_test(NAME tclsh_help COMMAND sh -c "printf 'help\\n' | $<TARGET_FILE:tclsh>")
     set_tests_properties(tclsh_help PROPERTIES
