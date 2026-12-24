@@ -471,6 +471,35 @@ static void test_expr(TCL* tcl) {
     EVAL_ERROR("expr {sqrt(\"a\")}", "expected floating-point number but got \"a\"");
 }
 
+static void test_random(void) {
+    // Every interpreter starts with the same numbers, which are the same as after srand(0).
+    TCL* tcl = TCL_Init();
+    EVAL("set a [expr {rand()}]; set b [expr {rand()}]; expr {$a != $b && $a == srand(0) && $b == rand()}", "1");
+
+    // The same as Tcl's: 16807 / 2147483647, and the generator's published 10000th number from a seed of 1.
+    EVAL("expr {round(srand(1) * 10000000)}", "78");
+    CHECK(TCL_Eval(tcl, "expr {srand(1)}; for {set i 1} {$i < 10000} {incr i} {expr {rand()}}") == TCL_OK && tcl->seed == 1043618065);
+
+    // From 0 to 1, without either, and evenly spread.
+    EVAL("set low 1; set high 0; set sum 0.0; for {set i 0} {$i < 20000} {incr i} {\n"
+        "  set r [expr {rand()}]; set low [expr {min($low, $r)}]; set high [expr {max($high, $r)}]; set sum [expr {$sum + $r}]\n"
+        "}; expr {$low > 0 && $low < 0.001 && $high < 1 && $high > 0.999 && abs($sum / 20000 - 0.5) < 0.01}", "1");
+    tcl->seed = 739806647; // Followed by 2147483646, the largest.
+    EVAL("set r [expr {rand()}]; expr {$r < 1 && int($r * 10) == 9 && int($r * 1000000) == 999999}", "1");
+    tcl->seed = 1407677000; // Followed by 1, the smallest.
+    EVAL("expr {rand() > 0}", "1");
+
+    // Any seed works, and what isn't evaluated doesn't use up a number.
+    EVAL("foreach seed {0 -1 2147483647 -2147483648} {expr {srand($seed)}; if {rand() == rand()} {error $seed}}", "");
+    EVAL("expr {srand(7)}; set a [expr {rand()}]; expr {srand(7)}; expr {0 && rand()}; expr {$a == rand()}", "1");
+
+    EVAL_ERROR("expr {rand(1)}", "too many arguments for math function \"rand\"");
+    EVAL_ERROR("expr {srand()}", "not enough arguments for math function \"srand\"");
+    EVAL_ERROR("expr {srand(1.5)}", "expected integer but got \"1.5\"");
+    EVAL_ERROR("expr {srand(\"a\")}", "expected integer but got \"a\"");
+    TCL_Quit(tcl);
+}
+
 static void test_control(TCL* tcl) {
     EVAL("if {1} {set r yes} else {set r no}", "yes");
     EVAL("if 0 then {set r a} elseif 1 then {set r b} else {set r c}", "b");
@@ -1629,6 +1658,7 @@ int main(void) {
     CHECK(test_allocations == 0);
 
     test_quit();
+    test_random();
     test_out_of_memory();
 
     printf("MicroTCL: %d of %d checks passed\n", tests - failures, tests);
