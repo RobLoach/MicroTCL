@@ -157,6 +157,9 @@ Define any of these before the implementation to use your own:
 #define MICROTCL_OUTPUT(text, length) my_write(text, length) // Where puts writes
 #define MICROTCL_ERROR_OUTPUT(text, length) my_write_error(text, length) // Where puts stderr writes
 #define MICROTCL_INPUT(buffer, size) my_read_line(buffer, size) // Where gets reads, returning the length
+#define MICROTCL_RAND(tcl) my_random(tcl) // What rand() gives, a float from 0 up to but not including 1
+#define MICROTCL_SRAND(tcl, seed) my_seed(tcl, seed) // Seeds it for srand(), and needed along with MICROTCL_RAND
+#define MICROTCL_SEED my_first_seed() // What rand() starts from, without the two above. The same each time by default
 #define MICROTCL_MAX_STRING 4096 // Stops a script using up the memory. Defaults to INT_MAX
 #define MICROTCL_API static // How the functions are declared
 #define MICROTCL_IMPLEMENTATION
@@ -192,7 +195,7 @@ Either way, `source` reads no files unless `TCL_SetReadFile()` is used.
 
 - Whole numbers are C `int`s, and wrap around rather than growing. Hex, octal and binary numbers go up to `0xFFFFFFFF`, and are the `int` with the same bits, as in C, so `expr {0xFF0000FF}` is `-16776961`, and `format 0x%08X` writes it back as `0xFF0000FF`. Decimal numbers outside an `int`, like `3000000000`, are `float`s, so they lose digits, or with `MICROTCL_NO_FLOAT`, are an error
 - Other numbers are `float`s, rather than `double`s, so they have about 7 significant digits
-- `rand()` gives the same numbers each time, unless `srand()` is used, as there's no clock to start from
+- `rand()` gives the same numbers each time, unless `srand()` or `MICROTCL_SEED` is used, as there's no clock to start from
 - Strings are bytes, so `string length` counts bytes rather than characters, and `string is` classes, like `alpha`, and `-nocase` are ASCII. `string is` has `-strict`, but not `-failindex`
 - The channels are `stdin`, `stdout` and `stderr`, without `open` or `close`
 - `source` has no `-encoding`

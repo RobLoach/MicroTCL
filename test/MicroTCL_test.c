@@ -48,6 +48,10 @@ static void* test_realloc(void* memory, size_t size) {
     return grown;
 }
 
+/* What rand() starts from. */
+static int test_seed = 0;
+
+#define MICROTCL_SEED test_seed
 #define MICROTCL_MALLOC(size) test_malloc(size)
 #define MICROTCL_FREE(memory) test_free(memory)
 #define MICROTCL_REALLOC(memory, size) test_realloc((memory), (size))
@@ -475,6 +479,13 @@ static void test_random(void) {
     // Every interpreter starts with the same numbers, which are the same as after srand(0).
     TCL* tcl = TCL_Init();
     EVAL("set a [expr {rand()}]; set b [expr {rand()}]; expr {$a != $b && $a == srand(0) && $b == rand()}", "1");
+
+    // MICROTCL_SEED is what they start from, and can be any number.
+    test_seed = 0x7FFFFFFF;
+    TCL* seeded = TCL_Init();
+    CHECK(TCL_Eval(seeded, "set a [expr {rand()}]; expr {$a == srand(2147483647) && $a != srand(0)}") == TCL_OK && strcmp(TCL_GetResult(seeded), "1") == 0);
+    TCL_Quit(seeded);
+    test_seed = 0;
 
     // The same as Tcl's: 16807 / 2147483647, and the generator's published 10000th number from a seed of 1.
     EVAL("expr {round(srand(1) * 10000000)}", "78");
