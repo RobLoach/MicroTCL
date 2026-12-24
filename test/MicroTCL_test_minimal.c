@@ -75,6 +75,7 @@ int main(void) {
     EVAL("proc inc {name} {upvar $name v; incr v}; set n 5; inc n; set n", "6");
     EVAL_ERROR("expr {sqrt(4)}", "invalid command name \"tcl::mathfunc::sqrt\"");
     EVAL("info commands se?", "set");
+    EVAL("set l {m 7}; set {*}$l; set m", "7");
     EVAL("info complete {set x [}", "0");
 
     // No expr functions.

@@ -2215,6 +2215,61 @@ static int MicroTCL_WordLine(const MicroTCL_Eval* eval, const char* word) {
     return 0;
 }
 
+static TCL_Result MicroTCL_ListNext(TCL* tcl, const char** text, MicroTCL_String* element, int* found);
+
+/*
+ * Adds a word to the words of a command, from the script at text, or as the next element of a list
+ * for {*}. Returns with found as 0, without adding one, at the end of the list.
+ */
+static TCL_Result MicroTCL_AddWord(TCL* tcl, const char** text, int nested, int list, MicroTCL_String* words, int* found) {
+    size_t offset = words->length;
+    const char* word = *text;
+    MicroTCL_WordHeader header;
+    header.length = 0;
+    header.source = NULL;
+    words->limit = (size_t)-1;
+    if (!MicroTCL_StringAppend(words, (const char*)&header, sizeof(header))) {
+        return MicroTCL_OutOfMemory(tcl);
+    }
+
+    // Each word can grow as far as the string limit allows, apart from the others.
+    words->limit = words->length + ((tcl->stringLimit > 0) ? tcl->stringLimit : (size_t)MICROTCL_MAX_STRING);
+    *found = 1;
+    TCL_Result result = list ? MicroTCL_ListNext(tcl, text, words, found) : MicroTCL_ParseWord(tcl, text, nested, words);
+    words->limit = (size_t)-1;
+    if (result != TCL_OK) {
+        return result;
+    }
+    if (!*found) {
+        words->length = offset;
+        return TCL_OK;
+    }
+    if (!MicroTCL_StringAppendChar(words, '\0')) {
+        return MicroTCL_OutOfMemory(tcl);
+    }
+    header.length = words->length - offset - sizeof(header) - 1;
+    // {Braces} are the same as what's written, unless a backslash and newline became a space.
+    if (!list && *word == '{' && (size_t)(*text - word) == header.length + 2) {
+        header.source = word + 1;
+    }
+    MICROTCL_MEMCPY(words->data + offset, &header, sizeof(header));
+    return TCL_OK;
+}
+
+/* Adds each element of the list in the word at text, which follows a {*}, as a word of its own. */
+static TCL_Result MicroTCL_ExpandWord(TCL* tcl, const char** text, int nested, MicroTCL_String* words, int* count) {
+    MicroTCL_String list = MicroTCL_StringNew(tcl);
+    TCL_Result result = MicroTCL_ParseWord(tcl, text, nested, &list);
+    const char* p = MicroTCL_StringText(&list);
+    int found = 1;
+    while (result == TCL_OK && found) {
+        result = MicroTCL_AddWord(tcl, &p, nested, 1, words, &found);
+        *count += found;
+    }
+    MicroTCL_StringFree(&list);
+    return result;
+}
+
 /*
  * Evaluates the commands in a script. When nested, it's a [command substitution], which ends at
  * its ], and next is set to just after it. The line is where the script starts in the script given
@@ -2245,7 +2300,6 @@ static TCL_Result MicroTCL_EvalScript(TCL* tcl, const char* script, int nested, 
     // The words of each command, one after another in a string that's reused for each command.
     // Each word is after its length, and ends with a '\0', so it can hold a '\0' of its own.
     MicroTCL_String words = MicroTCL_StringNew(tcl);
-    size_t wordLimit = (tcl->stringLimit > 0) ? tcl->stringLimit : (size_t)MICROTCL_MAX_STRING;
     for (;;) {
         // Between commands.
         while (MicroTCL_IsSpace(*p) || *p == '\n' || *p == ';' || (p[0] == '\\' && p[1] == '\n')) {
@@ -2280,33 +2334,23 @@ static TCL_Result MicroTCL_EvalScript(TCL* tcl, const char* script, int nested, 
             if (MicroTCL_IsWordEnd(p, nested)) {
                 break;
             }
-            size_t offset = words.length;
-            MicroTCL_WordHeader header;
-            header.length = 0;
-            header.source = NULL;
-            words.limit = (size_t)-1;
-            if (!MicroTCL_StringAppend(&words, (const char*)&header, sizeof(header))) {
-                result = MicroTCL_OutOfMemory(tcl);
-                break;
+            // {*} right before a word expands it. On its own, it's only a * in {braces}.
+            if (p[0] == '{' && p[1] == '*' && p[2] == '}' && !MicroTCL_IsWordEnd(p + 3, nested)) {
+                p += 3;
+                result = MicroTCL_ExpandWord(tcl, &p, nested, &words, &count);
             }
-            // Each word can grow as far as the string limit allows, apart from the others.
-            const char* word = p;
-            words.limit = words.length + wordLimit;
-            result = MicroTCL_ParseWord(tcl, &p, nested, &words);
-            words.limit = (size_t)-1;
-            if (result == TCL_OK && !MicroTCL_StringAppendChar(&words, '\0')) {
-                result = MicroTCL_OutOfMemory(tcl);
+            else {
+                int found = 0;
+                result = MicroTCL_AddWord(tcl, &p, nested, 0, &words, &found);
+                count += found;
             }
             if (result != TCL_OK) {
                 break;
             }
-            header.length = words.length - offset - sizeof(header) - 1;
-            // {Braces} are the same as what's written, unless a backslash and newline became a space.
-            if (*word == '{' && (size_t)(p - word) == header.length + 2) {
-                header.source = word + 1;
-            }
-            MICROTCL_MEMCPY(words.data + offset, &header, sizeof(header));
-            count++;
+        }
+        // Only {*} with empty lists leaves no words, which does nothing.
+        if (result == TCL_OK && count == 0) {
+            MicroTCL_ResetResult(tcl);
         }
 
         if (result == TCL_OK && count > 0) {

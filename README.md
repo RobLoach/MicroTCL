@@ -71,6 +71,8 @@ Hello, World!
 | Formatting | `format`, like `sprintf()`, with `%d %i %u %x %X %c %s %f %e %E %g %G`, the `-` and `0` flags, widths and precisions, and `scan`, like `sscanf()`, with `%c %d %x %s %f`, where `%c` gives a character's code |
 | Input and Output | `puts`, `gets stdin` |
 
+`{*}` gives each element of a list as its own argument, like `move {*}$position`.
+
 ## API
 
 See [MicroTCL.h](MicroTCL.h) for a list of all available functions. These are the most common:
@@ -197,7 +199,7 @@ Either way, `source` reads no files unless `TCL_SetReadFile()` is used.
 - `format` has no `%n$` positions, `*` widths, size letters like `%ld`, `+`, space or `#` flags, or `%o %b %p %a`. Its widths and precisions count bytes, and `%c` gives one byte. `scan` has no widths, `*` or `%n$`, and its `%c` gives a byte's code
 - `switch` matches with `-exact` or `-glob`, without `-regexp` or `-nocase`
 - `lsort` has `-ascii`, `-integer`, `-increasing` and `-decreasing`, and `lsearch` has `-exact` and `-glob`
-- There's no `{*}`, namespaces (apart from `$::name` for a global), `regexp`, or `dict`
+- There are no namespaces (apart from `$::name` for a global), `regexp`, or `dict`
 - `expr` has no `**`, `^`, `~`, `in` or `ni`, though there's `pow()`
 - Expression syntax errors are reported more simply
 

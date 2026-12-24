@@ -527,6 +527,47 @@ static void test_procs(TCL* tcl) {
     EVAL_ERROR("proc leaky {} {break}; foreach x {1} {leaky}", "invoked \"break\" outside of a loop");
 }
 
+static void test_expand(TCL* tcl) {
+    // {*} gives each element of a list as its own word.
+    EVAL("list {*}{a {b c} {}} d", "a {b c} {} d");
+    EVAL("set l {1 2}; list 0 {*}$l 3 {*}$l", "0 1 2 3 1 2");
+    EVAL("list {*}[list a \"b c\"] {*}\"d e\" {*}f", "a {b c} d e f");
+    EVAL("set l {a \"b c\" d\\ e}; list {*}$l", "a {b c} {d e}");
+    EVAL("set c {set v}; {*}$c 5; set v", "5");
+    EVAL("list [list {*}{a b}]", "{a b}");
+    EVAL("proc count {args} {llength $args}; set l {}; for {set i 0} {$i < 1000} {incr i} {lappend l $i}; count {*}$l {*}$l", "2000");
+
+    // The elements are used as they are, without being evaluated like with eval.
+    EVAL("set l [list {$x} {[nope]} \"a\\nb\" {;}]; count {*}$l", "4");
+    EVAL("set l [list {$x} {[nope]}]; lindex [list {*}$l] 1", "[nope]");
+
+    // Empty lists give no words, and nothing at all does nothing.
+    EVAL("set l {}; list a {*}$l b {*}{} {*}\"  \"", "a b");
+    EVAL("set x 5; {*}{}", "");
+    EVAL("set x [{*}{}]a", "a");
+
+    // Only right before a word.
+    EVAL("list {*} a", "* a");
+    EVAL("list {*}", "*");
+    EVAL("list [list {*}]", "*");
+    EVAL("list {*}\\\na", "* a");
+    EVAL("set y a{*}b", "a{*}b");
+    EVAL("set y \"{*}c\"", "{*}c");
+
+    EVAL_ERROR("list {*}\"{a\"", "unmatched open brace in list");
+    EVAL_ERROR("list {*}{{a}b}", "list element in braces followed by \"b\" instead of space");
+    EVAL_ERROR("list {*}$nope", "can't read \"nope\": no such variable");
+    EVAL_ERROR("list {*}{a", "missing close-brace");
+    CHECK(TCL_IsComplete("list {*}{a b}"));
+    CHECK(!TCL_IsComplete("list {*}{a b"));
+    CHECK(!TCL_IsComplete("list {*}[list a"));
+
+    // An error in an expanded word is at the line of its command.
+    CHECK(TCL_Eval(tcl, "set a 1\nif 1 {*}{{\n  nope\n}}") == TCL_ERROR);
+    CHECK(TCL_GetErrorLine(tcl) == 2);
+    CHECK(TCL_DeleteCommand(tcl, "count"));
+}
+
 static void test_lists(TCL* tcl) {
     EVAL("list a {b c} {} \\{x d\\\"", "a {b c} {} \\{x d\\\"");
     EVAL("list #a #b", "{#a} #b");
@@ -1477,6 +1518,7 @@ static void test_all(TCL* tcl) {
     test_scopes(tcl);
     test_info(tcl);
     test_procs(tcl);
+    test_expand(tcl);
     test_lists(tcl);
     test_strings(tcl);
     test_format(tcl);
@@ -1489,7 +1531,7 @@ static void test_all(TCL* tcl) {
 static void test_out_of_memory(void) {
     static const char* script =
         "proc fact {n} {if {$n <= 1} {return 1}; expr {$n * [fact [expr {$n - 1}]]}}\n"
-        "set l {}; foreach x {a b {c d}} {lappend l $x}\n"
+        "set l {}; foreach x {a b {c d}} {lappend l $x}; set l [list {*}$l]\n"
         "set s [join [split [string toupper $l] { }] ,]\n"
         "set color(red) #f00; catch {error oops} msg\n"
         "set result \"[fact 6] [llength $l] $s $color(red) $msg [expr {1.5 * 2}]\"";
