@@ -10,7 +10,11 @@ target_link_libraries(MicroTCL_test_custom PRIVATE MicroTCL)
 add_executable(MicroTCL_test_minimal MicroTCL_test_minimal.c)
 target_link_libraries(MicroTCL_test_minimal PRIVATE MicroTCL)
 
-foreach(test MicroTCL_test MicroTCL_test_custom MicroTCL_test_minimal)
+# MicroTCL_test_no_rand, with only rand() and srand() left out.
+add_executable(MicroTCL_test_no_rand MicroTCL_test_no_rand.c)
+target_link_libraries(MicroTCL_test_no_rand PRIVATE MicroTCL)
+
+foreach(test MicroTCL_test MicroTCL_test_custom MicroTCL_test_minimal MicroTCL_test_no_rand)
     set_target_properties(${test} PROPERTIES
         C_STANDARD 99
         C_STANDARD_REQUIRED ON

@@ -80,6 +80,7 @@ int main(void) {
 
     // No expr functions.
     EVAL_ERROR("expr {abs(-1)}", "invalid command name \"tcl::mathfunc::abs\"");
+    EVAL_ERROR("expr {rand()}", "invalid command name \"tcl::mathfunc::rand\"");
     EVAL_ERROR("expr {max(1, 2)}", "invalid command name \"tcl::mathfunc::max\"");
     EVAL("expr {0 && abs(1)}", "0");
 

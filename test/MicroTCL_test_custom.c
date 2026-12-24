@@ -150,6 +150,12 @@ static int custom_vsnprintf(char* buffer, size_t size, const char* format, va_li
     return (int)length;
 }
 
+/* A rand() that counts up in quarters, from a seed kept in the interpreter's user data. */
+static float custom_rand(int* state) {
+    *state = (*state + 1) & 3;
+    return (float)*state / 4.0f;
+}
+
 #define MICROTCL_NO_STDIO
 #define MICROTCL_NO_FORMAT
 #define MICROTCL_NO_MATH
@@ -164,6 +170,8 @@ static int custom_vsnprintf(char* buffer, size_t size, const char* format, va_li
 #define MICROTCL_STRTOF(text, end) custom_strtof((text), (end))
 #define MICROTCL_FTOA(value, buffer, size) custom_ftoa((value), (buffer), (size))
 #define MICROTCL_VSNPRINTF(buffer, size, format, args) custom_vsnprintf((buffer), (size), (format), (args))
+#define MICROTCL_RAND(tcl) custom_rand((int*)TCL_GetUserData(tcl))
+#define MICROTCL_SRAND(tcl, seed) (*(int*)TCL_GetUserData(tcl) = (seed))
 #define MICROTCL_IMPLEMENTATION
 #include "../MicroTCL.h"
 
@@ -207,6 +215,12 @@ int main(void) {
     passed = passed && expect(tcl, "expr {-1.25 / 2}", "-0.625");
     passed = passed && TCL_SetResultFloat(tcl, 0.5f) == TCL_OK && custom_memcmp(TCL_GetResult(tcl), "0.5", 4) == 0;
     passed = passed && TCL_Eval(tcl, "nope") == TCL_ERROR && custom_memcmp(TCL_GetResult(tcl), "invalid command name \"nope\"", 28) == 0;
+
+    // rand() and srand(), with the state in the host.
+    int state = 0;
+    TCL_SetUserData(tcl, &state);
+    passed = passed && expect(tcl, "list [expr {rand()}] [expr {rand()}] [expr {srand(0)}] [expr {srand(2)}] [expr {rand()}]", "0.25 0.5 0.25 0.75 0.0");
+    passed = passed && state == 0;
 
     // source, which reads no files without stdio.h, until it's given a way to.
     passed = passed && expect_code(tcl, "source main.tcl", TCL_ERROR, "couldn't read file \"main.tcl\": operation not supported");

@@ -737,7 +737,12 @@ MICROTCL_API void TCL_SetTrace(TCL* tcl, TCL_TraceFunc func, void* userdata);
  * - MICROTCL_NO_FORMAT, MICROTCL_NO_SCAN, MICROTCL_NO_UPLEVEL, MICROTCL_NO_SOURCE: Leave out
  *   `format`, `scan`, `upvar` and `uplevel`, or `source`.
  * - MICROTCL_NO_EXPR_FUNCTIONS, MICROTCL_NO_MATH: Leave out `expr` functions, or only math.h's.
+ * - MICROTCL_NO_RAND: Leave out only `rand()` and `srand()`.
  * - MICROTCL_SQRTF, MICROTCL_SINF, and the like: The math.h functions, which may need -lm.
+ * - MICROTCL_RAND(tcl), MICROTCL_SRAND(tcl, seed): `rand()`, a float from 0 up to but not
+ *   including 1, and `srand()`, which gives the first MICROTCL_RAND() after it. Define both or neither.
+ * - MICROTCL_SEED: What the built-in `rand()` starts from, the same each time by default. Seeds that
+ *   are close, like `time(NULL)` a second later, give a first number that's close too.
  */
 #define MICROTCL_IMPLEMENTATION
 #endif /* __DOXYGEN */
@@ -893,6 +898,24 @@ MICROTCL_API void TCL_SetTrace(TCL* tcl, TCL_TraceFunc func, void* userdata);
 #endif
 #endif
 
+// The expr functions rand() and srand(). A replacement for one couldn't use the other's numbers.
+#if (defined(MICROTCL_NO_FLOAT) || defined(MICROTCL_NO_EXPR_FUNCTIONS)) && !defined(MICROTCL_NO_RAND)
+#define MICROTCL_NO_RAND
+#endif
+#ifndef MICROTCL_NO_RAND
+#if defined(MICROTCL_RAND) != defined(MICROTCL_SRAND)
+#error "MICROTCL_RAND and MICROTCL_SRAND need each other, as srand() seeds rand()"
+#endif
+#ifndef MICROTCL_RAND
+#define MICROTCL_RAND(tcl) MicroTCL_Random(tcl)
+#define MICROTCL_SRAND(tcl, seed) MicroTCL_SeedRandom((tcl), (seed))
+#define MICROTCL_BUILTIN_RAND
+#ifndef MICROTCL_SEED
+#define MICROTCL_SEED 123459876
+#endif
+#endif
+#endif
+
 #ifndef MICROTCL_MAX_DEPTH
 /**
  * The default for how deeply scripts can nest. See TCL_SetDepthLimit().
@@ -1013,6 +1036,9 @@ struct TCL {
 #ifndef MICROTCL_NO_SOURCE
     TCL_ReadFileFunc readFile;
     void* readFileUserData;
+#endif
+#ifdef MICROTCL_BUILTIN_RAND
+    int seed; /* For rand(), from 1 to 2147483646. */
 #endif
     void* userdata;
 };
@@ -3564,6 +3590,50 @@ static int MicroTCL_ExprMath(MicroTCL_Expr* expr, const char* name, MicroTCL_Val
 }
 #endif
 
+#ifdef MICROTCL_BUILTIN_RAND
+/* Start the numbers from a seed. 0 and 2147483647 would only ever give 0, so they become others. */
+static void MicroTCL_SeedRandom(TCL* tcl, int seed) {
+    seed &= 0x7FFFFFFF;
+    if (seed == 0 || seed == 0x7FFFFFFF) {
+        seed ^= 123459876;
+    }
+    tcl->seed = seed;
+}
+
+/* The next number, the same as Tcl's, from the "minimal standard" generator of Park and Miller. */
+static float MicroTCL_Random(TCL* tcl) {
+    // 16807 * seed % 2147483647, in steps that stay within an int.
+    int high = tcl->seed / 127773;
+    int seed = 16807 * (tcl->seed - high * 127773) - 2836 * high;
+    if (seed < 0) {
+        seed += 2147483647;
+    }
+    tcl->seed = seed;
+
+    // A float holds 24 bits, so 23 of them and a half are never rounded up to 1, or down to 0.
+    return ((float)(seed >> 8) + 0.5f) / 8388608.0f;
+}
+#endif
+
+#ifndef MICROTCL_NO_RAND
+/* rand(), and srand(seed), which starts its numbers over and gives the first. */
+static int MicroTCL_ExprRandom(MicroTCL_Expr* expr, const char* name, MicroTCL_Value* args, int count, MicroTCL_Value* out) {
+    int arguments = (name[0] == 's') ? 1 : 0;
+    if (count != arguments) {
+        return MicroTCL_ExprFail(expr, "%s arguments for math function \"%s\"", (count < arguments) ? "not enough" : "too many", name);
+    }
+    if (arguments == 1) {
+        if (args[0].type != MICROTCL_VALUE_INT) {
+            char buffer[32];
+            return MicroTCL_ExprFail(expr, "expected integer but got \"%s\"", MicroTCL_ValueString(&args[0], buffer, sizeof(buffer)));
+        }
+        MICROTCL_SRAND(expr->tcl, args[0].i);
+    }
+    MicroTCL_ValueFloat(out, MICROTCL_RAND(expr->tcl));
+    return 1;
+}
+#endif
+
 static int MicroTCL_ExprFunction(MicroTCL_Expr* expr, const char* name, MicroTCL_Value* args, int count, MicroTCL_Value* out) {
     MicroTCL_ValueInt(out, 0);
     if (!expr->evaluate) {
@@ -3582,6 +3652,11 @@ static int MicroTCL_ExprFunction(MicroTCL_Expr* expr, const char* name, MicroTCL
 #endif
     int known = MicroTCL_StrEqual(name, "bool") || MicroTCL_StrEqual(name, "abs") || MicroTCL_StrEqual(name, "int") ||
         MicroTCL_StrEqual(name, "round") || MicroTCL_StrEqual(name, "min") || MicroTCL_StrEqual(name, "max");
+#ifndef MICROTCL_NO_RAND
+    if (MicroTCL_StrEqual(name, "rand") || MicroTCL_StrEqual(name, "srand")) {
+        return MicroTCL_ExprRandom(expr, name, args, count, out);
+    }
+#endif
 #ifndef MICROTCL_NO_FLOAT
     known = known || MicroTCL_StrEqual(name, "double");
 #endif
@@ -6212,6 +6287,9 @@ MICROTCL_API TCL* TCL_Init(void) {
     tcl->frame = &tcl->global;
     tcl->result.tcl = tcl;
     tcl->depthLimit = MICROTCL_MAX_DEPTH;
+#ifdef MICROTCL_BUILTIN_RAND
+    MicroTCL_SeedRandom(tcl, (int)(MICROTCL_SEED));
+#endif
     tcl->output = MicroTCL_DefaultOutput;
     tcl->errorOutput = MicroTCL_DefaultErrorOutput;
 #ifndef MICROTCL_NO_STDIO

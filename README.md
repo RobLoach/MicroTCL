@@ -65,7 +65,7 @@ Hello, World!
 | Control Flow | `if`, `switch`, `while`, `for`, `foreach`, `break`, `continue` |
 | Procedures | `proc`, `return`, `upvar`, `uplevel` |
 | Evaluation | `eval`, `catch`, `error`, `source` |
-| Math | `expr`, with `+ - * / %`, `== != < > <= >=`, `eq`, `ne`, `& \| << >>`, `&& \|\| !` and `?:`, and the functions `abs`, `bool`, `double`, `int`, `max`, `min`, `round`, `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log`, `log10`, `pow`, `floor`, `ceil`, `fmod` and `hypot` |
+| Math | `expr`, with `+ - * / %`, `== != < > <= >=`, `eq`, `ne`, `& \| << >>`, `&& \|\| !` and `?:`, and the functions `abs`, `bool`, `double`, `int`, `max`, `min`, `round`, `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log`, `log10`, `pow`, `floor`, `ceil`, `fmod`, `hypot`, `rand` and `srand` |
 | Lists | `list`, `llength`, `lindex`, `lrange`, `lappend`, `lassign`, `lsearch`, `lsort`, `lreverse`, `lrepeat`, `concat`, `join`, `split` |
 | Strings | `string`, with `compare`, `equal`, `first`, `index`, `is`, `length`, `match`, `range`, `repeat`, `tolower`, `toupper` and `trim` |
 | Formatting | `format`, like `sprintf()`, with `%d %i %u %x %X %c %s %f %e %E %g %G`, the `-` and `0` flags, widths and precisions, and `scan`, like `sscanf()`, with `%c %d %x %s %f`, where `%c` gives a character's code |
@@ -157,6 +157,9 @@ Define any of these before the implementation to use your own:
 #define MICROTCL_OUTPUT(text, length) my_write(text, length) // Where puts writes
 #define MICROTCL_ERROR_OUTPUT(text, length) my_write_error(text, length) // Where puts stderr writes
 #define MICROTCL_INPUT(buffer, size) my_read_line(buffer, size) // Where gets reads, returning the length
+#define MICROTCL_RAND(tcl) my_random(tcl) // What rand() gives, a float from 0 up to but not including 1
+#define MICROTCL_SRAND(tcl, seed) my_seed(tcl, seed) // Seeds it for srand(), and needed along with MICROTCL_RAND
+#define MICROTCL_SEED my_first_seed() // What rand() starts from, without the two above. The same each time by default
 #define MICROTCL_MAX_STRING 4096 // Stops a script using up the memory. Defaults to INT_MAX
 #define MICROTCL_API static // How the functions are declared
 #define MICROTCL_IMPLEMENTATION
@@ -176,6 +179,7 @@ To have a smaller compilation, it's possible to use the following:
 #define MICROTCL_NO_SCAN           // No scan command
 #define MICROTCL_NO_EXPR_FUNCTIONS // No expr functions, like abs() and round()
 #define MICROTCL_NO_MATH           // No expr math functions, like sqrt() and sin(), so no math.h or -lm
+#define MICROTCL_NO_RAND           // No expr rand() or srand()
 #define MICROTCL_NO_SOURCE         // No source command, or TCL_SetReadFile()
 #define MICROTCL_IMPLEMENTATION
 #include "MicroTCL.h"
@@ -192,6 +196,7 @@ Either way, `source` reads no files unless `TCL_SetReadFile()` is used.
 
 - Whole numbers are C `int`s, and wrap around rather than growing. Hex, octal and binary numbers go up to `0xFFFFFFFF`, and are the `int` with the same bits, as in C, so `expr {0xFF0000FF}` is `-16776961`, and `format 0x%08X` writes it back as `0xFF0000FF`. Decimal numbers outside an `int`, like `3000000000`, are `float`s, so they lose digits, or with `MICROTCL_NO_FLOAT`, are an error
 - Other numbers are `float`s, rather than `double`s, so they have about 7 significant digits
+- `rand()` gives the same numbers each time, unless `srand()` or `MICROTCL_SEED` is used, as there's no clock to start from
 - Strings are bytes, so `string length` counts bytes rather than characters, and `string is` classes, like `alpha`, and `-nocase` are ASCII. `string is` has `-strict`, but not `-failindex`
 - The channels are `stdin`, `stdout` and `stderr`, without `open` or `close`
 - `source` has no `-encoding`
