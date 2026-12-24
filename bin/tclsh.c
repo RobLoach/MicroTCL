@@ -114,7 +114,8 @@ static int ReadLine(char** command, size_t* length, size_t* capacity) {
 
 /*
  * Reads commands from stdin a line at a time, until each is complete, printing their results. It
- * reads them itself, rather than with gets, so that scripts can't change how the shell reads.
+ * reads them itself, rather than with gets, so that scripts can't change how the shell reads. One
+ * that's unfinished when the input ends still runs, like in a script, to say what it's missing.
  */
 static int Interactive(void) {
     size_t length = 0;
@@ -138,9 +139,11 @@ static int Interactive(void) {
         }
         if (status == 0) {
             fputs("\n", stdout);
-            break;
+            if (length == 0) {
+                break;
+            }
         }
-        if (!TCL_IsComplete(command)) {
+        else if (!TCL_IsComplete(command)) {
             continue;
         }
 
@@ -157,6 +160,9 @@ static int Interactive(void) {
         else {
             fflush(stdout);
             fprintf(stderr, "%s\n", TCL_GetResult(tcl));
+        }
+        if (status == 0) {
+            break;
         }
         length = 0;
         command[0] = '\0';
