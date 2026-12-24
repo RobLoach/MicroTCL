@@ -737,6 +737,7 @@ MICROTCL_API void TCL_SetTrace(TCL* tcl, TCL_TraceFunc func, void* userdata);
  * - MICROTCL_NO_FORMAT, MICROTCL_NO_SCAN, MICROTCL_NO_UPLEVEL, MICROTCL_NO_SOURCE: Leave out
  *   `format`, `scan`, `upvar` and `uplevel`, or `source`.
  * - MICROTCL_NO_EXPR_FUNCTIONS, MICROTCL_NO_MATH: Leave out `expr` functions, or only math.h's.
+ * - MICROTCL_NO_RAND: Leave out only `rand()` and `srand()`.
  * - MICROTCL_SQRTF, MICROTCL_SINF, and the like: The math.h functions, which may need -lm.
  * - MICROTCL_RAND(tcl), MICROTCL_SRAND(tcl, seed): `rand()`, a float from 0 up to but not
  *   including 1, and `srand()`, which gives the first MICROTCL_RAND() after it. Define both or neither.
@@ -898,7 +899,10 @@ MICROTCL_API void TCL_SetTrace(TCL* tcl, TCL_TraceFunc func, void* userdata);
 #endif
 
 // The expr functions rand() and srand(). A replacement for one couldn't use the other's numbers.
-#if !defined(MICROTCL_NO_FLOAT) && !defined(MICROTCL_NO_EXPR_FUNCTIONS)
+#if (defined(MICROTCL_NO_FLOAT) || defined(MICROTCL_NO_EXPR_FUNCTIONS)) && !defined(MICROTCL_NO_RAND)
+#define MICROTCL_NO_RAND
+#endif
+#ifndef MICROTCL_NO_RAND
 #if defined(MICROTCL_RAND) != defined(MICROTCL_SRAND)
 #error "MICROTCL_RAND and MICROTCL_SRAND need each other, as srand() seeds rand()"
 #endif
@@ -3611,7 +3615,7 @@ static float MicroTCL_Random(TCL* tcl) {
 }
 #endif
 
-#if !defined(MICROTCL_NO_FLOAT) && !defined(MICROTCL_NO_EXPR_FUNCTIONS)
+#ifndef MICROTCL_NO_RAND
 /* rand(), and srand(seed), which starts its numbers over and gives the first. */
 static int MicroTCL_ExprRandom(MicroTCL_Expr* expr, const char* name, MicroTCL_Value* args, int count, MicroTCL_Value* out) {
     int arguments = (name[0] == 's') ? 1 : 0;
@@ -3648,10 +3652,12 @@ static int MicroTCL_ExprFunction(MicroTCL_Expr* expr, const char* name, MicroTCL
 #endif
     int known = MicroTCL_StrEqual(name, "bool") || MicroTCL_StrEqual(name, "abs") || MicroTCL_StrEqual(name, "int") ||
         MicroTCL_StrEqual(name, "round") || MicroTCL_StrEqual(name, "min") || MicroTCL_StrEqual(name, "max");
-#ifndef MICROTCL_NO_FLOAT
+#ifndef MICROTCL_NO_RAND
     if (MicroTCL_StrEqual(name, "rand") || MicroTCL_StrEqual(name, "srand")) {
         return MicroTCL_ExprRandom(expr, name, args, count, out);
     }
+#endif
+#ifndef MICROTCL_NO_FLOAT
     known = known || MicroTCL_StrEqual(name, "double");
 #endif
     if (!known) {
