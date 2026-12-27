@@ -1228,6 +1228,11 @@ static void test_integration(TCL* tcl) {
     CHECK(!TCL_IsComplete("set x \"abc"));
     CHECK(!TCL_IsComplete("set x \"a[list b\""));
     CHECK(!TCL_IsComplete("set x 1 \\"));
+    CHECK(!TCL_IsComplete("set x \\\n"));
+    CHECK(!TCL_IsComplete("set x a\\\n"));
+    CHECK(!TCL_IsComplete("# a comment \\\n"));
+    CHECK(TCL_IsComplete("set x \\\n1\n"));
+    CHECK(TCL_IsComplete("set x a\\\\\n"));
     CHECK(TCL_IsComplete("set x {a\\}b}"));
     CHECK(TCL_IsComplete("# a comment {"));
     CHECK(!TCL_IsComplete("# a comment \\"));

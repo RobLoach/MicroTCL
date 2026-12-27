@@ -2567,7 +2567,25 @@ static TCL_Result MicroTCL_Finish(TCL* tcl, TCL_Result result) {
 }
 
 MICROTCL_API int TCL_IsComplete(const char* script) {
-    return (script != NULL) ? MicroTCL_ScanScript(&script, 0) != 0 : 0;
+    if (script == NULL) {
+        return 0;
+    }
+
+    // A backslash before the last newline continues the command on the next line, unless it's
+    // escaped by another.
+    int continued = 0;
+    for (const char* p = script; *p != '\0'; p++) {
+        if (*p == '\\') {
+            continued = !continued;
+        }
+        else if (*p != '\n' || p[1] != '\0') {
+            continued = 0;
+        }
+    }
+    if (continued) {
+        return 0;
+    }
+    return MicroTCL_ScanScript(&script, 0) != 0;
 }
 
 MICROTCL_API TCL_Result TCL_Eval(TCL* tcl, const char* script) {
