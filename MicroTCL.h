@@ -598,10 +598,12 @@ MICROTCL_API TCL_Result TCL_ParseInt(TCL* tcl, const char* text, int* value);
  * @param text the text to parse.
  * @param minimum the lowest number to allow.
  * @param maximum the highest number to allow.
+ * @param name what the number is, for the error message, like "speed", or NULL.
  * @param value where to put the number, which is left alone on error.
- * @returns TCL_OK, or TCL_ERROR with "expected integer from 1 to 10 but got ...".
+ * @returns TCL_OK, or TCL_ERROR with "speed must be from 1 to 10 but got ...", or without a name,
+ *          "expected integer from 1 to 10 but got ...".
  */
-MICROTCL_API TCL_Result TCL_ParseIntRange(TCL* tcl, const char* text, int minimum, int maximum, int* value);
+MICROTCL_API TCL_Result TCL_ParseIntRange(TCL* tcl, const char* text, int minimum, int maximum, const char* name, int* value);
 
 #ifndef MICROTCL_NO_FLOAT
 /**
@@ -2852,13 +2854,13 @@ MICROTCL_API TCL_Result TCL_ParseInt(TCL* tcl, const char* text, int* value) {
     return TCL_Error(tcl, "expected integer but got \"%s\"", text != NULL ? text : "");
 }
 
-MICROTCL_API TCL_Result TCL_ParseIntRange(TCL* tcl, const char* text, int minimum, int maximum, int* value) {
+MICROTCL_API TCL_Result TCL_ParseIntRange(TCL* tcl, const char* text, int minimum, int maximum, const char* name, int* value) {
     int number = 0;
     if (TCL_ParseInt(tcl, text, &number) != TCL_OK) {
         return TCL_ERROR;
     }
     if (value == NULL || number < minimum || number > maximum) {
-        return TCL_Error(tcl, "expected integer from %d to %d but got \"%s\"", minimum, maximum, text);
+        return TCL_Error(tcl, "%s%s from %d to %d but got \"%s\"", (name != NULL) ? name : "expected integer", (name != NULL) ? " must be" : "", minimum, maximum, text);
     }
     *value = number;
     return TCL_OK;
