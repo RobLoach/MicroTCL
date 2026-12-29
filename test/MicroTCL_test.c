@@ -663,6 +663,7 @@ static void test_lists(TCL* tcl) {
     EVAL("lsearch -exact {a* b} a*", "0");
     EVAL("lsearch {a b c} z", "-1");
     EVAL("lsearch -glob -exact {a* a} a", "1");
+    EVAL("lsearch -e {a* b} b", "1");
     EVAL_ERROR("lsearch -all {a} a", "bad option \"-all\": must be -exact or -glob");
     EVAL_ERROR("lsearch {a}", "wrong # args: should be \"lsearch ?-exact|-glob? list pattern\"");
     EVAL("lsort {c a b}", "a b c");
@@ -673,6 +674,8 @@ static void test_lists(TCL* tcl) {
     EVAL("lsort -integer {2 02 1 2}", "1 2 02 2");
     EVAL("lsort -integer -decreasing {2 02 1 2}", "2 02 2 1");
     EVAL("lsort {}", "");
+    EVAL("lsort -int -dec {9 10 8}", "10 9 8");
+    EVAL_ERROR("lsort -in {b a}", "ambiguous option \"-in\": must be -ascii, -decreasing, -increasing, or -integer");
     EVAL_ERROR("lsort -unique {b a}", "bad option \"-unique\": must be -ascii, -decreasing, -increasing, or -integer");
     EVAL("lsort {{b c} a}", "a {b c}");
     EVAL_ERROR("lsort -integer {1 x}", "expected integer but got \"x\"");
@@ -877,6 +880,34 @@ static void test_variables(TCL* tcl) {
     CHECK(TCL_ParseBoolean(tcl, "Yes", &truth) == TCL_OK && truth == 1);
     CHECK(TCL_ParseBoolean(tcl, "off", &truth) == TCL_OK && truth == 0);
     CHECK(TCL_ParseBoolean(tcl, "maybe", &truth) == TCL_ERROR);
+
+    // TCL_ParseIntRange(), which leaves the number alone on error.
+    CHECK(TCL_ParseIntRange(tcl, "1", 1, 10, &number) == TCL_OK && number == 1);
+    CHECK(TCL_ParseIntRange(tcl, "0xA", 1, 10, &number) == TCL_OK && number == 10);
+    CHECK(TCL_ParseIntRange(tcl, "0", 1, 10, &number) == TCL_ERROR && number == 10);
+    CHECK(strcmp(TCL_GetResult(tcl), "expected integer from 1 to 10 but got \"0\"") == 0);
+    CHECK(TCL_ParseIntRange(tcl, "11", 1, 10, &number) == TCL_ERROR && number == 10);
+    CHECK(TCL_ParseIntRange(tcl, "ten", 1, 10, &number) == TCL_ERROR && number == 10);
+    CHECK(strcmp(TCL_GetResult(tcl), "expected integer but got \"ten\"") == 0);
+    CHECK(TCL_ParseIntRange(tcl, "-2147483648", INT_MIN, INT_MAX, &number) == TCL_OK && number == INT_MIN);
+    CHECK(TCL_ParseIntRange(tcl, "5", 1, 10, NULL) == TCL_ERROR && TCL_ParseIntRange(tcl, NULL, 1, 10, &number) == TCL_ERROR);
+
+    // TCL_GetIndex(), which leaves the index alone on error.
+    static const char* const choices[] = {"left", "center", "right", "ride"};
+    int choice = -1;
+    CHECK(TCL_GetIndex(tcl, "center", choices, 4, "alignment", &choice) == TCL_OK && choice == 1);
+    CHECK(TCL_GetIndex(tcl, "l", choices, 4, "alignment", &choice) == TCL_OK && choice == 0);
+    CHECK(TCL_GetIndex(tcl, "up", choices, 4, "alignment", &choice) == TCL_ERROR && choice == 0);
+    CHECK(strcmp(TCL_GetResult(tcl), "bad alignment \"up\": must be left, center, right, or ride") == 0);
+    CHECK(TCL_GetIndex(tcl, "ri", choices, 4, "alignment", &choice) == TCL_ERROR && choice == 0);
+    CHECK(strcmp(TCL_GetResult(tcl), "ambiguous alignment \"ri\": must be left, center, right, or ride") == 0);
+    CHECK(TCL_GetIndex(tcl, "", choices, 2, "alignment", &choice) == TCL_ERROR);
+    CHECK(strcmp(TCL_GetResult(tcl), "bad alignment \"\": must be left or center") == 0);
+    CHECK(TCL_GetIndex(tcl, "x", choices, 1, "alignment", &choice) == TCL_ERROR);
+    CHECK(strcmp(TCL_GetResult(tcl), "bad alignment \"x\": must be left") == 0);
+    CHECK(TCL_GetIndex(tcl, NULL, choices, 4, "alignment", &choice) == TCL_ERROR && TCL_GetIndex(tcl, "left", choices, 4, "alignment", NULL) == TCL_ERROR);
+    CHECK(TCL_GetIndex(NULL, "right", choices, 4, "alignment", &choice) == TCL_OK && choice == 2);
+    CHECK(TCL_GetIndex(NULL, "up", choices, 4, "alignment", &choice) == TCL_ERROR && TCL_ParseIntRange(NULL, "5", 1, 2, &number) == TCL_ERROR);
 }
 
 static void test_commands(TCL* tcl) {
