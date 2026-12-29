@@ -107,6 +107,7 @@ TCL_Result TCL_SetVarFloat(TCL* tcl, const char* name, float value);
 TCL_Result TCL_CreateCommand(TCL* tcl, const char* name, TCL_CommandFunc func, void* userdata, TCL_DeleteFunc deleteFunc);
 TCL_Result TCL_CheckArgs(TCL* tcl, int argc, int minimum, int maximum, const char* usage);
 TCL_Result TCL_ParseInt(TCL* tcl, const char* text, int* value);
+TCL_Result TCL_GetIndex(TCL* tcl, const char* text, const char* const choices[], int count, const char* kind, int* index);
 TCL_Result TCL_SetResult(TCL* tcl, const char* text);
 TCL_Result TCL_SetResultFormat(TCL* tcl, const char* format, ...);
 TCL_Result TCL_SetResultInt(TCL* tcl, int value);
@@ -120,7 +121,7 @@ TCL_Result TCL_Error(TCL* tcl, const char* format, ...);
 [examples/embed.c](examples/embed.c) is a small game driven by scripts, which shows each of these.
 
 - **Add them from a table** with `TCL_CreateCommands()`, with the application's state as each one's `userdata`. For state that every command shares, `TCL_SetUserData()` and `TCL_GetUserData()` work too.
-- **Check the arguments first**, with `TCL_CheckArgs(tcl, argc, minimum, maximum, usage)`, where `usage` is how to call it, like `"move dx dy ?speed?"`, for Tcl's `wrong # args: should be "move dx dy ?speed?"`. Then parse them with `TCL_ParseInt()`, `TCL_ParseFloat()` and `TCL_ParseBoolean()`, which set Tcl's errors, like `expected integer but got "abc"`.
+- **Check the arguments first**, with `TCL_CheckArgs(tcl, argc, minimum, maximum, usage)`, where `usage` is how to call it, like `"move dx dy ?speed?"`, for Tcl's `wrong # args: should be "move dx dy ?speed?"`. Then parse them with `TCL_ParseInt()`, `TCL_ParseFloat()` and `TCL_ParseBoolean()`, which set Tcl's errors, like `expected integer but got "abc"`. `TCL_ParseIntRange()` limits the number too, and `TCL_GetIndex()` finds a subcommand or an option in a list of choices, like `bad option "-x": must be -flip or -scale`.
 - **Return a value** with `TCL_SetResult()`, `TCL_SetResultInt()`, `TCL_SetResultFloat()` or `TCL_SetResultBoolean()`, and a list, like a position, with `TCL_SetResultList()`, which quotes what needs it. Return `TCL_OK`.
 - **Fail** with `return TCL_Error(tcl, "...")`, which is on the line of the command. Its arguments can include the result, like `TCL_Error(tcl, "failed: %s", TCL_GetResult(tcl))`. When a command evaluates a script and passes on its `TCL_ERROR` without a new message, the error keeps the name and line of that script.
 - **Stop the script**, like for an exit command or a closed window, with `return TCL_Stop(tcl)`. Nothing in the script can catch it, and `TCL_Eval()` returns `TCL_STOP`.
