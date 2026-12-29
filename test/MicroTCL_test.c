@@ -882,15 +882,17 @@ static void test_variables(TCL* tcl) {
     CHECK(TCL_ParseBoolean(tcl, "maybe", &truth) == TCL_ERROR);
 
     // TCL_ParseIntRange(), which leaves the number alone on error.
-    CHECK(TCL_ParseIntRange(tcl, "1", 1, 10, &number) == TCL_OK && number == 1);
-    CHECK(TCL_ParseIntRange(tcl, "0xA", 1, 10, &number) == TCL_OK && number == 10);
-    CHECK(TCL_ParseIntRange(tcl, "0", 1, 10, &number) == TCL_ERROR && number == 10);
+    CHECK(TCL_ParseIntRange(tcl, "1", 1, 10, NULL, &number) == TCL_OK && number == 1);
+    CHECK(TCL_ParseIntRange(tcl, "0xA", 1, 10, NULL, &number) == TCL_OK && number == 10);
+    CHECK(TCL_ParseIntRange(tcl, "0", 1, 10, NULL, &number) == TCL_ERROR && number == 10);
     CHECK(strcmp(TCL_GetResult(tcl), "expected integer from 1 to 10 but got \"0\"") == 0);
-    CHECK(TCL_ParseIntRange(tcl, "11", 1, 10, &number) == TCL_ERROR && number == 10);
-    CHECK(TCL_ParseIntRange(tcl, "ten", 1, 10, &number) == TCL_ERROR && number == 10);
+    CHECK(TCL_ParseIntRange(tcl, "0", 1, 10, "speed", &number) == TCL_ERROR && number == 10);
+    CHECK(strcmp(TCL_GetResult(tcl), "speed must be from 1 to 10 but got \"0\"") == 0);
+    CHECK(TCL_ParseIntRange(tcl, "11", 1, 10, NULL, &number) == TCL_ERROR && number == 10);
+    CHECK(TCL_ParseIntRange(tcl, "ten", 1, 10, NULL, &number) == TCL_ERROR && number == 10);
     CHECK(strcmp(TCL_GetResult(tcl), "expected integer but got \"ten\"") == 0);
-    CHECK(TCL_ParseIntRange(tcl, "-2147483648", INT_MIN, INT_MAX, &number) == TCL_OK && number == INT_MIN);
-    CHECK(TCL_ParseIntRange(tcl, "5", 1, 10, NULL) == TCL_ERROR && TCL_ParseIntRange(tcl, NULL, 1, 10, &number) == TCL_ERROR);
+    CHECK(TCL_ParseIntRange(tcl, "-2147483648", INT_MIN, INT_MAX, NULL, &number) == TCL_OK && number == INT_MIN);
+    CHECK(TCL_ParseIntRange(tcl, "5", 1, 10, NULL, NULL) == TCL_ERROR && TCL_ParseIntRange(tcl, NULL, 1, 10, NULL, &number) == TCL_ERROR);
 
     // TCL_GetIndex(), which leaves the index alone on error.
     static const char* const choices[] = {"left", "center", "right", "ride"};
@@ -907,7 +909,7 @@ static void test_variables(TCL* tcl) {
     CHECK(strcmp(TCL_GetResult(tcl), "bad alignment \"x\": must be left") == 0);
     CHECK(TCL_GetIndex(tcl, NULL, choices, 4, "alignment", &choice) == TCL_ERROR && TCL_GetIndex(tcl, "left", choices, 4, "alignment", NULL) == TCL_ERROR);
     CHECK(TCL_GetIndex(NULL, "right", choices, 4, "alignment", &choice) == TCL_OK && choice == 2);
-    CHECK(TCL_GetIndex(NULL, "up", choices, 4, "alignment", &choice) == TCL_ERROR && TCL_ParseIntRange(NULL, "5", 1, 2, &number) == TCL_ERROR);
+    CHECK(TCL_GetIndex(NULL, "up", choices, 4, "alignment", &choice) == TCL_ERROR && TCL_ParseIntRange(NULL, "5", 1, 2, NULL, &number) == TCL_ERROR);
 }
 
 static void test_commands(TCL* tcl) {
